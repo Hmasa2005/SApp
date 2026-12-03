@@ -1667,24 +1667,29 @@
             if (entry.recovery) { openRecovery(entry, button); return; }
             trail.push(entry);
             renderMenu();
-            const focusTarget = entry.labelReprint ? get("label-reprint-id") : entry.statusLookup ? get("status-asset-id") :
-              entry.inspection || entry.statusChange ? scanInput : menuTitle;
-            focusTarget.focus();
             if (entry.labelEditor && phone) openTaskDialog(get("label-editor-phone-note"));
-            if (entry.registration) loadRegistration();
-            if (entry.facilityRegistration) loadFacilityRegistration();
-            if (entry.facilityDeletion) loadFacilityDeletion();
-            if (entry.storageLocation) loadStorageLocations();
-            if (entry.labelTasks) {
-              showCompletedLabels = false;
-              refreshLabelTasks();
-            }
+            activateMenuEntry(entry);
           });
           item.append(button);
           items.append(item);
         }
         updateLabelTaskBadges();
+        saveWorkspace();
         void refreshLabelTaskCounts(true);
+      }
+
+      function activateMenuEntry(entry) {
+        const focusTarget = entry?.labelReprint ? get("label-reprint-id") : entry?.statusLookup ? get("status-asset-id") :
+          entry?.inspection || entry?.statusChange ? scanInput : menuTitle;
+        focusTarget.focus();
+        if (entry?.registration) loadRegistration();
+        if (entry?.facilityRegistration) loadFacilityRegistration();
+        if (entry?.facilityDeletion) loadFacilityDeletion();
+        if (entry?.storageLocation) loadStorageLocations();
+        if (entry?.labelTasks) {
+          showCompletedLabels = false;
+          refreshLabelTasks();
+        }
       }
 
       helpButton.addEventListener("click", () => {
@@ -1811,6 +1816,7 @@
             return;
           }
         }
+        if (!teamsChallenge && await resumeWorkspace()) return;
         loginButton.disabled = false;
       }
 
@@ -1835,6 +1841,7 @@
         connectedApiOrigin = configuredApiOrigin();
         account = { ...result.account, email: result.account.username };
         auth = { acquireTokenSilent: async () => ({ accessToken: apiToken }) };
+        saveLogin();
         void loadAvatar();
       }
 
@@ -1857,12 +1864,12 @@
             void loadAvatar(microsoft.accessToken);
           }
           excelForm.reset();
-          excelInput.value = rememberedConnectionAddress() || (teamsTab ? configuredApiOrigin() : "");
+          setConnectionInput(teamsTab ? configuredApiOrigin() : "");
           resetExcelCheck();
           showScreen("excel");
           excelInput.focus();
           if (initialCode) {
-            excelInput.value = initialPairUrl;
+            setConnectionInput(initialPairUrl);
             await connectFromInput(excelInput.value);
           }
         } catch (failure) {
@@ -1901,38 +1908,123 @@
         throw new Error("このIPアドレスは画面で許可された接続先と一致しません。設定された接続先 " + configured);
       }
 
-      const connectionAddressKey = "ktu-inspection-connection-address";
-      const connectionAddressLifetime = 24 * 60 * 60 * 1000;
+      const workspaceKey = "ktu-inspection-workspace";
+      const loginKey = "ktu-inspection-login";
+      const workspaceLifetime = 24 * 60 * 60 * 1000;
+      let connectionExpiresAt;
+      let restorePath;
+      let restoreRoom;
+      let replaceConnectionInput = false;
 
-      function rememberConnectionAddress(origin) {
-        const endpoint = new URL(origin);
+      function setConnectionInput(value) {
+        excelInput.value = value;
+        replaceConnectionInput = Boolean(value);
+      }
+
+      excelInput.addEventListener("beforeinput", () => {
+        if (!replaceConnectionInput) return;
+        replaceConnectionInput = false;
+        excelInput.select();
+      });
+
+      function forgetWorkspace() {
+        try { localStorage.removeItem(workspaceKey); } catch {}
+      }
+
+      function forgetLogin() {
+        try { localStorage.removeItem(loginKey); } catch {}
+        forgetWorkspace();
+      }
+
+      function saveLogin() {
         try {
-          if (!/^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(endpoint.hostname)) {
-            localStorage.removeItem(connectionAddressKey);
-            return;
-          }
-          localStorage.setItem(connectionAddressKey, JSON.stringify({
-            address: endpoint.host, origin: endpoint.origin, expiresAt: Date.now() + connectionAddressLifetime
+          localStorage.setItem(loginKey, JSON.stringify({
+            token: apiToken, origin: connectedApiOrigin, name: account?.name, email: account?.email
           }));
         } catch {}
       }
 
-      function rememberedConnectionAddress() {
+      function savedLogin() {
         try {
-          const saved = JSON.parse(localStorage.getItem(connectionAddressKey) || "null");
-          if (!saved) return "";
-          if (!Number.isFinite(saved.expiresAt) || saved.expiresAt <= Date.now()) {
-            localStorage.removeItem(connectionAddressKey);
-            return "";
+          const saved = JSON.parse(localStorage.getItem(loginKey) || "null");
+          if (saved && typeof saved.token === "string" && saved.token &&
+              (saved.origin === configuredApiOrigin() || allowsLocalDevelopmentApi(saved.origin))) return saved;
+        } catch {}
+        forgetLogin();
+      }
+
+      function savedWorkspace() {
+        try {
+          const saved = JSON.parse(localStorage.getItem(workspaceKey) || "null");
+          if (saved && saved.origin === connectedApiOrigin && saved.email === account?.email &&
+              Number.isFinite(saved.expiresAt) && saved.expiresAt > Date.now()) {
+            return saved;
           }
-          const endpoint = parseConnectionInput(saved.address, configuredApiOrigin());
-          return endpoint.origin === saved.origin ? saved.address : "";
-        } catch {
-          return "";
+        } catch {}
+        forgetWorkspace();
+      }
+
+      function saveWorkspace() {
+        if (!apiToken || !workbookUrl || !connectionExpiresAt) return;
+        const inspectionRoom = assignedRoom && trail.at(-1)?.inspection ? assignedRoom : undefined;
+        const path = trail.slice(0, inspectionRoom ? -1 : undefined).filter((entry) => !entry.recovery).map((entry) => entry.name);
+        try {
+          localStorage.setItem(workspaceKey, JSON.stringify({
+            origin: connectedApiOrigin, expiresAt: connectionExpiresAt, email: account?.email, path,
+            room: inspectionRoom && { id: inspectionRoom.id, name: inspectionRoom.name, day: inspectionRoom.day }
+          }));
+        } catch {}
+      }
+
+      function restoreMenuPath(path) {
+        let entries = menu;
+        for (const name of Array.isArray(path) ? path : []) {
+          const entry = entries.find((item) => !item.recovery && item.name === name);
+          if (!entry) break;
+          trail.push(entry);
+          entries = entry.children ?? [];
         }
       }
 
-      async function pairServerUrl(value) {
+      async function resumeWorkspace() {
+        const login = savedLogin();
+        if (!login) return false;
+        apiToken = login.token;
+        connectedApiOrigin = login.origin;
+        account = { name: login.name, email: login.email };
+        const saved = savedWorkspace();
+        if (!saved && !initialCode) {
+          setConnectionInput("");
+          showScreen("excel");
+          excelInput.focus();
+          return true;
+        }
+        connectionExpiresAt = saved?.expiresAt;
+        restorePath = saved?.path;
+        restoreRoom = saved?.room;
+        try {
+          await pairServerUrl(initialCode ? initialPairUrl : login.origin, true);
+        } catch (error) {
+          if (error.status === 401) {
+            forgetLogin();
+            apiToken = "";
+            connectedApiOrigin = undefined;
+            connectionExpiresAt = undefined;
+            restorePath = undefined;
+            restoreRoom = undefined;
+            account = undefined;
+            return false;
+          }
+          setConnectionInput(saved ? new URL(saved.origin).host : "");
+          showScreen("excel");
+          excelInput.focus();
+          excelInput.select();
+          get("excel-check-error").textContent = error.message;
+        }
+        return true;
+      }
+
+      async function pairServerUrl(value, restoring = false) {
         const configured = configuredApiOrigin();
         let url;
         try { url = parseConnectionInput(value, configured); }
@@ -1953,7 +2045,7 @@
           throw new Error("接続先のURLまたは接続QRのリンクを入力してください。");
         }
         const code = params.get("connect");
-        const connection = await requestServerJson("/api/connection-status", undefined, expected);
+        const connection = await requestServerJson("/api/connection-status", { signal: AbortSignal.timeout?.(8000) }, expected);
         if (!connection.ready) {
           const reason = connection.worker?.state === "stopped" ? " " + connection.worker.message : "";
           throw new Error("接続できましたが、Excel台帳の初回取り込みが完了していません。" + reason +
@@ -1969,16 +2061,28 @@
             name: account?.name || result.account.name,
             email: account?.idTokenClaims?.email || account?.username || result.account.username
           };
-          auth = { acquireTokenSilent: async () => ({ accessToken: apiToken }) };
           microsoftLogin = undefined;
         }
-        await serverApi("pair", { code });
-        rememberConnectionAddress(expected);
+        const paired = await serverApi("pair", { code });
+        if (paired.account) account = { ...account, ...paired.account, email: account?.email || paired.account.username };
+        auth = { acquireTokenSilent: async () => ({ accessToken: apiToken }) };
+        saveLogin();
+        connectionExpiresAt ??= Date.now() + workspaceLifetime;
         workbookUrl = localWorkbook;
         trail.length = 0;
+        restoreMenuPath(restorePath);
+        restorePath = undefined;
+        if (restoreRoom && trail.at(-1)?.classroom === "search" &&
+            [restoreRoom.id, restoreRoom.name, restoreRoom.day].every((value) => typeof value === "string" && value)) {
+          assignedRoom = { ...restoreRoom, started: false };
+          trail.push(assignedRoomInspection());
+        }
+        restoreRoom = undefined;
         renderMenu();
         showScreen("menu");
-        playSound("success");
+        activateMenuEntry(trail.at(-1));
+        if (!restoring) playSound("success");
+        if (restoring) void loadAvatar();
         clearInterval(pollingSync);
         pollingSync = setInterval(showSync, 5000);
         await showSync();
@@ -2011,9 +2115,23 @@
         get("excel-check-status").textContent = "接続先を確認しています…";
         try { await pairServerUrl(value); }
         catch (failure) {
-          get("excel-check-error").textContent = failure.message;
-          excelInput.focus();
-          excelInput.select();
+          if (failure.status === 401 && apiToken) {
+            forgetLogin();
+            apiToken = "";
+            connectedApiOrigin = undefined;
+            connectionExpiresAt = undefined;
+            restorePath = undefined;
+            restoreRoom = undefined;
+            account = undefined;
+            clearAvatar();
+            showScreen("login");
+            loginButton.disabled = false;
+            get("login-error").textContent = "ログインの有効期限が切れました。もう一度ログインしてください。";
+          } else {
+            get("excel-check-error").textContent = failure.message;
+            excelInput.focus();
+            excelInput.select();
+          }
         } finally {
           get("excel-check-status").textContent = "";
           button.disabled = false;
@@ -2040,7 +2158,7 @@
         renderClassroom();
         resetLabelReprint(false);
         resetAssetStatus();
-        excelInput.value = "";
+        setConnectionInput(connectedApiOrigin ? new URL(connectedApiOrigin).host : "");
         resetExcelCheck();
         showScreen("excel");
         excelInput.focus();
@@ -7437,11 +7555,15 @@
         });
       }
 
-      function openAssignedRoom(room) {
-        assignedRoom = { ...room, started: false };
+      function assignedRoomInspection() {
         const equipment = menu.find((entry) => entry.name === "備品");
         const inspection = equipment.children.find((entry) => entry.name === "点検");
-        trail.push(inspection.children.find((entry) => entry.name === "教室・設備"));
+        return inspection.children.find((entry) => entry.name === "教室・設備");
+      }
+
+      function openAssignedRoom(room) {
+        assignedRoom = { ...room, started: false };
+        trail.push(assignedRoomInspection());
         renderMenu();
         scanInput.focus();
       }
@@ -7825,6 +7947,7 @@
 
       logoutButton.addEventListener("click", async () => {
         logoutButton.disabled = true;
+        forgetLogin();
         try {
           if (apiToken) await serverApi("logout");
         } catch {
@@ -7845,6 +7968,9 @@
           updateCustomPreview();
           account = undefined;
           apiToken = "";
+          connectionExpiresAt = undefined;
+          restorePath = undefined;
+          restoreRoom = undefined;
           labelTaskCounts = undefined;
           labelCountRequest = undefined;
           labelCountChecked = 0;
