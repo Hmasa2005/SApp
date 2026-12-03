@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ja">
 <head>
-  <meta name="sqlite-api-origin" content="">
+  <meta name="sqlite-api-origin" content="http://172.21.193.93:8787">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>タスク</title>
@@ -1075,17 +1075,30 @@
     <div id="server-pair-result"></div>
   </main>
   <script>
+    function isLanHttpEndpoint(url) {
+      const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(url.hostname);
+      if (url.protocol !== "http:" || !match) return false;
+      const [first, second] = match.slice(1).map(Number);
+      return first === 10 || (first === 172 && second >= 16 && second <= 31) || (first === 192 && second === 168);
+    }
+
     async function requestServerJson(path, options, origin = location.origin) {
       if (!/^https?:$/.test(location.protocol)) {
         throw new Error("HTMLファイルを直接開いています。静的公開したアプリのHTTPS URLを開いてください。");
       }
       const endpoint = new URL(path, origin);
+      const lan = location.protocol === "https:" && isLanHttpEndpoint(endpoint);
       let response;
       try {
-        response = await fetch(endpoint, { ...options, cache: "no-store", redirect: "manual", credentials: "omit" });
+        response = await fetch(endpoint, {
+          ...options, cache: "no-store", redirect: "manual", credentials: "omit",
+          ...(lan && { targetAddressSpace: "local" })
+        });
       } catch {
-        throw new Error("接続できません。接続先 " + endpoint.href +
-          "。接続先のURLとHTTPSの設定を確認してください。");
+        const guidance = lan
+          ? "端末が学内LANに接続されているか、Chromeでローカルネットワークへのアクセスを許可したか、サーバーが起動しているかを確認してください。"
+          : "接続先のURLとHTTPSの設定を確認してください。";
+        throw new Error("接続できません。接続先 " + endpoint.href + "。 " + guidance);
       }
       const contentType = response.headers.get("Content-Type") ?? "";
       if (response.type === "opaqueredirect") {
@@ -1703,9 +1716,10 @@
         if (!configured) return location.origin;
         const url = new URL(configured);
         const local = ["localhost", "127.0.0.1"].includes(url.hostname);
-        if ((url.protocol !== "https:" && !(local && url.protocol === "http:" && location.protocol === "http:")) ||
+        const localPreview = local && url.protocol === "http:" && location.protocol === "http:";
+        if ((url.protocol !== "https:" && !localPreview && !isLanHttpEndpoint(url)) ||
             url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
-          throw new Error("接続先の設定にHTTPSのURLを指定してください。");
+          throw new Error("接続先の設定にはHTTPSのURLか、学内LANのプライベートIPv4アドレスを使ったHTTPのURLを指定してください。");
         }
         return url.origin;
       }
