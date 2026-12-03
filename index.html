@@ -2,8 +2,6 @@
 <html lang="ja">
 <head>
   <meta name="sqlite-api-origin" content="">
-  <meta name="microsoft-client-id" content="08ddbcef-4905-43cb-9296-bcfac990cc92">
-  <meta name="microsoft-tenant-id" content="291d94fc-23c0-4fc2-8f9a-e355c3ccca11">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>タスク</title>
@@ -1740,10 +1738,19 @@
         if (!/^https?:$/.test(location.protocol)) {
           throw new Error("Microsoftログインを使うには、index.html をHTTPSで静的公開したURLから開いてください。");
         }
-        const settings = {
-          clientId: document.querySelector('meta[name="microsoft-client-id"]').content,
-          tenantId: document.querySelector('meta[name="microsoft-tenant-id"]').content
-        };
+        const url = new URL("auth-config.json", location.href);
+        let settings;
+        try {
+          const response = await fetch(url, { cache: "no-store", credentials: "omit" });
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          settings = await response.json();
+        } catch {
+          throw new Error("Microsoftログイン設定を読み込めません。index.html と同じ階層に auth-config.json を配置してください。");
+        }
+        const guid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+        if (![settings?.clientId, settings?.tenantId].every((id) => typeof id === "string" && guid.test(id))) {
+          throw new Error("auth-config.json の clientId と tenantId を確認してください。");
+        }
         if (!window.msal) throw new Error("Microsoftの認証ライブラリを読み込めません。画面を再読み込みしてください。");
         browserAuth = new window.msal.PublicClientApplication({
           auth: {
