@@ -3,6 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
+  <meta name="sapp-release" content="a761d138c763958f9bedaa53930d009ea960a0e4">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -1105,7 +1106,9 @@
             ? "端末の学内LAN接続と、入力したIPに対応するHTTPS証明書を端末が信頼しているか確認してください。"
             : "端末が学内LANに接続されているか、Chromeでローカルネットワークへのアクセスを許可したか、サーバーが起動しているかを確認してください。")
           : "接続先のURLとHTTPSの設定を確認してください。";
-        throw new Error("接続できません。接続先 " + endpoint.href + "。 " + guidance);
+        const failure = new Error("接続できません。接続先 " + endpoint.href + "。 " + guidance);
+        failure.connectionUnavailable = path === "/api/connection-status" || path === "/api/auth-config";
+        throw failure;
       }
       const contentType = response.headers.get("Content-Type") ?? "";
       if (response.type === "opaqueredirect") {
@@ -1826,6 +1829,60 @@
       const teamsTab = teamsParams.get("teams") === "1";
       const teamsAuthKey = "sa-teams-auth-challenge";
       const microsoftScopes = ["https://graph.microsoft.com/User.Read"];
+      const connectionRetryKey = "ktu-inspection-connection-refresh";
+
+      function readConnectionRetry() {
+        try {
+          const saved = JSON.parse(sessionStorage.getItem(connectionRetryKey));
+          if (saved?.until > Date.now() && typeof saved.value === "string") return saved;
+        } catch {}
+      }
+
+      function refreshFailedConnection(value, error) {
+        if (!error.connectionUnavailable || teamsTab || location.protocol !== "https:" || readConnectionRetry()?.value === value) return false;
+        const url = new URL(location.href);
+        url.searchParams.set("refresh", String(Date.now()));
+        try {
+          sessionStorage.setItem(connectionRetryKey, JSON.stringify({
+            value, username: account?.username || account?.email, until: Date.now() + 120000, pending: true
+          }));
+        } catch {
+          return false;
+        }
+        get("excel-check-status").textContent = "画面を更新して、もう一度接続します…";
+        location.replace(url);
+        return true;
+      }
+
+      function takeConnectionRetry() {
+        const saved = readConnectionRetry();
+        if (!saved?.pending) return;
+        try {
+          sessionStorage.setItem(connectionRetryKey, JSON.stringify({ ...saved, pending: false }));
+        } catch {
+          return;
+        }
+        return saved;
+      }
+
+      async function checkPublishedRelease() {
+        const version = document.querySelector('meta[name="sapp-release"]').content;
+        if (!version || teamsTab || location.protocol !== "https:" || !AbortSignal.timeout) return false;
+        try {
+          const manifest = new URL("release.json", location.href);
+          manifest.searchParams.set("check", String(Date.now()));
+          const response = await fetch(manifest, { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(2000) });
+          if (!response.ok) return false;
+          const latest = (await response.json())?.version;
+          const url = new URL(location.href);
+          if (typeof latest !== "string" || !/^[0-9a-f]{40,64}$/.test(latest) || latest === version || url.searchParams.get("v") === latest) return false;
+          url.searchParams.set("v", latest);
+          location.replace(url);
+          return true;
+        } catch {
+          return false;
+        }
+      }
 
       async function setupMicrosoftLogin() {
         if (!/^https?:$/.test(location.protocol)) {
@@ -1870,6 +1927,8 @@
       }
 
       async function initializeLogin() {
+        const retry = !teamsTab && !teamsParams.has("teams-auth") && takeConnectionRetry();
+        if (!retry && !initialCode && !teamsParams.has("teams-auth") && await checkPublishedRelease()) return;
         await setupMicrosoftLogin();
         if (teamsTab || teamsParams.has("teams-auth") || /(?:^|[&#])state=/.test(location.hash)) {
           teamsChallenge = teamsParams.get("teams-auth") || sessionStorage.getItem(teamsAuthKey);
@@ -1891,8 +1950,32 @@
             return;
           }
         }
-        if (!teamsChallenge && await resumeWorkspace()) return;
+        if (!teamsChallenge && await resumeWorkspace(retry)) return;
+        if (retry && await resumeConnectionAfterRefresh(retry)) return;
         loginButton.disabled = false;
+      }
+
+      async function resumeConnectionAfterRefresh(retry) {
+        pendingConnectionInput = retry.value;
+        const accounts = browserAuth.getAllAccounts();
+        const cached = retry.username
+          ? accounts.find((item) => item.username?.toLowerCase() === retry.username.toLowerCase())
+          : accounts.length === 1 ? accounts[0] : undefined;
+        if (!cached) return false;
+        let microsoft;
+        try {
+          microsoft = await browserAuth.acquireTokenSilent({ account: cached, scopes: microsoftScopes });
+        } catch {
+          return false;
+        }
+        pendingConnectionInput = "";
+        microsoftLogin = { accessToken: microsoft.accessToken, idToken: microsoft.idToken };
+        account = microsoft.account || cached;
+        void loadAvatar(microsoft.accessToken);
+        setConnectionInput(retry.value);
+        showScreen("excel");
+        await connectFromInput(retry.value, false);
+        return true;
       }
 
       initializeLogin().catch((error) => {
@@ -2075,14 +2158,14 @@
         }
       }
 
-      async function resumeWorkspace() {
+      async function resumeWorkspace(retry) {
         const login = savedLogin();
         if (!login) return false;
         apiToken = login.token;
         connectedApiOrigin = login.origin;
         account = { name: login.name, email: login.email, username: login.username };
         const saved = savedWorkspace();
-        if (!saved && !initialCode) {
+        if (!saved && !initialCode && !retry) {
           setConnectionInput("");
           showScreen("excel");
           excelInput.focus();
@@ -2092,8 +2175,9 @@
         connectionExpiresAt = saved?.expiresAt;
         restorePath = saved?.path;
         restoreRoom = saved?.room;
+        const destination = retry?.value || (initialCode ? initialPairUrl : login.origin);
         try {
-          await pairServerUrl(initialCode ? initialPairUrl : login.origin, true);
+          await pairServerUrl(destination, true);
         } catch (error) {
           if (error.status === 401) {
             forgetLogin();
@@ -2105,7 +2189,8 @@
             account = undefined;
             return false;
           }
-          setConnectionInput(saved ? new URL(saved.origin).host : "");
+          if (!retry && refreshFailedConnection(destination, error)) return true;
+          setConnectionInput(retry?.value || (saved ? new URL(saved.origin).host : ""));
           showScreen("excel");
           excelInput.focus();
           excelInput.select();
@@ -2191,6 +2276,7 @@
           microsoftLogin = undefined;
         }
         const paired = await serverApi("pair", { code });
+        try { sessionStorage.removeItem(connectionRetryKey); } catch {}
         if (paired.account) account = { ...account, ...paired.account, email: account?.email || paired.account.username };
         auth = { acquireTokenSilent: async () => ({ accessToken: apiToken }) };
         saveLogin();
@@ -2234,7 +2320,7 @@
         }
       }
 
-      async function connectFromInput(value) {
+      async function connectFromInput(value, allowRefresh = true) {
         resetExcelCheck();
         const button = get("check-excel");
         if (button.disabled) return;
@@ -2242,6 +2328,7 @@
         get("excel-check-status").textContent = "接続先を確認しています…";
         try { await pairServerUrl(value); }
         catch (failure) {
+          if (allowRefresh && refreshFailedConnection(value, failure)) return;
           if (failure.status === 401 && apiToken) {
             forgetLogin();
             apiToken = "";
@@ -8074,6 +8161,7 @@
 
       logoutButton.addEventListener("click", async () => {
         logoutButton.disabled = true;
+        try { sessionStorage.removeItem(connectionRetryKey); } catch {}
         forgetAvatar(avatarOwner());
         clearAvatar();
         forgetLogin();
