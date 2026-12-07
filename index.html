@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="2a4ec3776b4d7d298a0e96a2b90ecec40d96a3a1">
+  <meta name="sapp-release" content="72f6e3c27ca16f18d20f0778dac97fe12c5e3bc3">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -613,11 +613,23 @@
         <form id="room-list-reference" hidden>
           <label for="room-list-facility">備品リストを出力する教室の施設ID</label>
           <input id="room-list-facility" data-qr-input autocomplete="off" required>
-          <button type="submit">検索</button>
+          <button type="submit">一覧に追加</button>
         </form>
+        <details id="room-list-picker" hidden>
+          <summary>施設IDが不明・学舎から選ぶ</summary>
+          <div class="form-grid">
+            <div><label for="room-list-campus">学舎</label><select id="room-list-campus" disabled></select></div>
+            <div><label for="room-list-room">施設ID・施設名</label><select id="room-list-room" disabled></select></div>
+          </div>
+          <div class="actions">
+            <button id="room-list-add-room" type="button" disabled>選んだ施設を追加</button>
+            <button id="room-list-add-campus" class="secondary" type="button" disabled>学舎内の施設をすべて追加</button>
+          </div>
+        </details>
         <p id="room-list-feedback" role="status"></p>
         <p id="room-list-error" role="alert"></p>
-        <ul id="room-list-results"></ul>
+        <p id="room-list-count" role="status"></p>
+        <ul id="room-list-results" aria-label="追加した施設"></ul>
         <button id="room-list-export" type="button" disabled>印刷用PDFを保存</button>
         <button id="room-list-complete" type="button" hidden disabled>印刷済みにする</button>
       </section>
@@ -4165,66 +4177,134 @@
 
       let roomListGeneration = 0;
       let roomListSelection = [];
+      let roomListInputQueue = Promise.resolve();
+      let roomListCatalog;
+      let loadingRoomListCatalog = false;
+      const roomListRooms = new Map();
+      const roomListPicker = get("room-list-picker");
+      const roomListCampus = get("room-list-campus");
+      const roomListRoom = get("room-list-room");
+      const roomListFacility = get("room-list-facility");
+      const roomListAddRoom = get("room-list-add-room");
+      const roomListAddCampus = get("room-list-add-campus");
 
       function renderRoomLists(mode) {
         const generation = ++roomListGeneration;
+        roomListRooms.clear();
         roomListSelection = [];
+        roomListInputQueue = Promise.resolve();
+        roomListCatalog = undefined;
+        loadingRoomListCatalog = false;
+        roomListPicker.open = false;
+        roomListPicker.hidden = mode !== "reference";
+        roomListCampus.replaceChildren(new Option("学舎を選択", ""));
+        updateRoomListFacilities();
+        roomListFacility.value = "";
         get("room-list-view").hidden = !mode;
         get("room-list-reference").hidden = mode !== "reference";
-        get("room-list-export").disabled = true;
         get("room-list-complete").hidden = true;
-        get("room-list-complete").disabled = true;
-        get("room-list-results").replaceChildren();
         get("room-list-feedback").textContent = "";
         get("room-list-error").textContent = "";
+        drawRoomListSelection();
         if (mode === "tasks") void loadRoomLists(mode, generation);
       }
 
-      async function loadRoomLists(mode, generation, id = "") {
+      function drawRoomListSelection() {
+        const selected = new Set(roomListSelection.map(({ id }) => id));
+        const controls = [...roomListRooms.values()].map((room) => {
+          const item = document.createElement("li");
+          const label = document.createElement("label");
+          const select = document.createElement("input");
+          select.type = "checkbox";
+          select.checked = selected.has(room.id);
+          label.append(select, document.createTextNode(room.name + "（" + room.id + "） ／ " + room.assets.length + "点"));
+          item.append(label);
+          return { item, select, room };
+        });
+        const update = () => {
+          roomListSelection = controls.filter(({ select }) => select.checked).map(({ room }) => room);
+          get("room-list-export").disabled = !roomListSelection.length;
+          get("room-list-complete").disabled = true;
+          get("room-list-count").textContent = controls.length ? controls.length + "施設 ／ PDF出力対象 " + roomListSelection.length + "施設" : "";
+        };
+        for (const { select } of controls) select.addEventListener("change", update);
+        get("room-list-results").replaceChildren(...controls.map(({ item }) => item));
+        update();
+      }
+
+      async function loadRoomLists(mode, generation, filters = {}) {
+        if (generation !== roomListGeneration) return;
         const feedback = get("room-list-feedback");
+        const error = get("room-list-error");
+        error.textContent = "";
         feedback.textContent = "備品リストを読み込んでいます…";
         try {
-          const { lists } = await serverApi("room-lists/" + mode, { id });
+          const { lists } = await serverApi("room-lists/" + mode, filters);
           if (generation !== roomListGeneration) return;
-          const results = get("room-list-results");
-          const controls = lists.map((room) => {
-            const item = document.createElement("li");
-            const label = document.createElement("label");
-            const select = document.createElement("input");
-            select.type = "checkbox";
-            select.checked = mode === "reference";
-            label.append(select, document.createTextNode(room.name + "（" + room.id + "） ／ " + room.assets.length + "点"));
-            item.append(label);
-            return { item, select, room };
-          });
-          const update = () => {
-            roomListSelection = controls.filter(({ select }) => select.checked).map(({ room }) => room);
-            get("room-list-export").disabled = !roomListSelection.length;
-            get("room-list-complete").disabled = true;
-          };
-          for (const { select } of controls) select.addEventListener("change", update);
-          results.replaceChildren(...controls.map(({ item }) => item));
-          feedback.textContent = lists.length ? "" : "印刷が必要な施設はありません。";
-          get("room-list-complete").hidden = mode !== "tasks" || !lists.length;
-          update();
-        } catch (error) {
+          let added = 0;
+          const checked = new Set(roomListSelection.map(({ id }) => id));
+          for (const room of lists) {
+            if (!roomListRooms.has(room.id)) added++;
+            roomListRooms.set(room.id, room);
+            if (mode !== "tasks") checked.add(room.id);
+          }
+          roomListSelection = [...roomListRooms.values()].filter(({ id }) => checked.has(id));
+          drawRoomListSelection();
+          if (mode === "tasks") get("room-list-complete").hidden = !lists.length;
+          feedback.textContent = mode === "tasks"
+            ? (lists.length ? "" : "印刷が必要な施設はありません。")
+            : (added ? added + "施設を追加しました。" : "選んだ施設は一覧に追加済みです。");
+        } catch (failure) {
           if (generation !== roomListGeneration) return;
           feedback.textContent = "";
-          get("room-list-error").textContent = error.message;
-          const input = get("room-list-facility");
-          if (mode === "reference") {
-            input.value = "";
-            input.focus();
-          }
+          error.textContent = failure.message;
         }
       }
 
+      function addRoomList(mode, filters) {
+        const generation = roomListGeneration;
+        roomListInputQueue = roomListInputQueue.then(() => loadRoomLists(mode, generation, filters));
+      }
+
+      function updateRoomListFacilities() {
+        const rooms = (roomListCatalog ?? []).filter((room) => room.campusId === roomListCampus.value);
+        roomListCampus.disabled = !roomListCatalog?.some(({ campusId }) => campusId);
+        roomListRoom.replaceChildren(new Option("施設を選択", ""), ...rooms.map(({ id, name }) => new Option(id + " ／ " + name, id)));
+        roomListRoom.disabled = !rooms.length;
+        roomListAddRoom.disabled = true;
+        roomListAddCampus.disabled = !rooms.length;
+      }
+
+      roomListPicker.addEventListener("toggle", async () => {
+        if (!roomListPicker.open || roomListCatalog || loadingRoomListCatalog) return;
+        loadingRoomListCatalog = true;
+        const generation = roomListGeneration;
+        try {
+          const { facilities } = await serverApi("room-lists/catalog");
+          if (generation !== roomListGeneration) return;
+          roomListCatalog = facilities;
+          const campuses = new Map(facilities.filter(({ campusId }) => campusId).map(({ campusId, campus }) => [campusId, campus]));
+          roomListCampus.replaceChildren(new Option("学舎を選択", ""), ...[...campuses].map(([id, name]) => new Option(name, id)));
+          updateRoomListFacilities();
+        } catch (error) {
+          if (generation === roomListGeneration) get("room-list-error").textContent = error.message;
+        } finally {
+          if (generation === roomListGeneration) loadingRoomListCatalog = false;
+        }
+      });
+
+      roomListCampus.addEventListener("change", updateRoomListFacilities);
+      roomListRoom.addEventListener("change", () => { roomListAddRoom.disabled = !roomListRoom.value; });
+      roomListAddRoom.addEventListener("click", () => addRoomList("reference", { id: roomListRoom.value }));
+      roomListAddCampus.addEventListener("click", () => addRoomList("campus", { campusId: roomListCampus.value }));
+
       get("room-list-reference").addEventListener("submit", (event) => {
         event.preventDefault();
-        const id = halfWidthQr(get("room-list-facility").value).trim();
+        const id = halfWidthQr(roomListFacility.value).trim();
         if (!id) return;
-        renderRoomLists("reference");
-        void loadRoomLists("reference", roomListGeneration, id);
+        roomListFacility.value = "";
+        roomListFacility.focus();
+        addRoomList("reference", { id });
       });
 
       function roomListLines(ctx, value, width) {
