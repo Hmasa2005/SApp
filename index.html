@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="da364e87af7ef139cf71a031b6d17f908dc4d28a">
+  <meta name="sapp-release" content="a569cd201da07a49c538a424c8c1803e8fcac3df">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -350,8 +350,6 @@
     #label-list-options-panel button { display: block; width: 100%; text-align: start; border-color: transparent; }
     #label-list-options-panel[hidden], #label-batch-actions[hidden], #toggle-completed-labels[hidden] { display: none; }
     .label-print-selection input { width: 1rem; min-height: 0; height: 1rem; margin: 0; }
-    .tepra-print-label { box-sizing: border-box; break-inside: avoid; }
-    .tepra-print-label + .tepra-print-label { break-before: page; }
     #tepra-print-options label, #tepra-flag-options label { font-size: .875rem; }
     #tepra-tape-width { appearance: textfield; }
     #tepra-tape-width::-webkit-inner-spin-button,
@@ -362,8 +360,15 @@
     @media print {
       body.tepra-printing > :not(#tepra-print-area) { display: none !important; }
       body.tepra-printing { margin: 0; background: #fff; }
-      body.tepra-printing #tepra-print-area { display: block; box-sizing: border-box; break-inside: avoid; }
-      body.tepra-printing #tepra-print-area svg { display: block; max-width: none; }
+      body.tepra-printing #tepra-print-area { display: block; }
+      .tepra-print-label {
+        height: calc(var(--tepra-page-height) - .3mm);
+        width: var(--tepra-page-width);
+        overflow: hidden;
+        break-inside: avoid;
+      }
+      .tepra-print-label + .tepra-print-label { break-before: page; }
+      .tepra-print-label > svg { display: block; max-height: 100%; max-width: 100%; }
     }
     dialog input[type="checkbox"] { width: 1.1rem; min-height: 0; height: 1.1rem; margin: 0 .35rem 0 0; vertical-align: middle; }
     #cancel-move { margin-top: 1rem; }
@@ -913,6 +918,7 @@
       </fieldset>
       <p id="tepra-print-size" role="status"></p>
       <p id="tepra-print-instructions">印刷画面でテープ幅・テープ長を上のサイズに合わせ、設定できる場合は倍率を100%、余白を「なし」にしてください。420 mmなど別の長さが表示された場合は、プリンターのプロパティでテープ長を変更します。変更できない場合は［ラベル画像の保存］から専用アプリで印刷できます。</p>
+      <p id="tepra-edge-print-instructions" hidden>Edgeで右にずれる場合は、［その他の設定］で倍率を「実際のサイズ」、余白を「なし」にします。用紙サイズが合わない場合は、同じ印刷画面の［システム ダイアログを使用して印刷］からテプラの用紙設定を確認してください。</p>
       <details id="tepra-direct-options" hidden>
         <summary>テプラで直接印刷（Windows・試験版）</summary>
         <p>Windows PCにWebAPI用通信モジュールとテプラのドライバーをインストールします。Webアプリの配信先には公式SDKのJavaScriptを <code>tepra-print-sdk.js</code> として配置してください。
@@ -3824,6 +3830,7 @@
         get("tepra-flag-options").hidden = !flag;
         get("tepra-fixed-length-field").hidden = get("tepra-length-mode").value !== "fixed";
         get("tepra-print-instructions").hidden = !printable;
+        get("tepra-edge-print-instructions").hidden = !printable || !/\bEdg\//.test(navigator.userAgent);
         get("tepra-direct-options").hidden = batchLabels.length > 0 || !canPrintWithTepra();
         get("tepra-export").hidden = batchLabels.length > 0;
         get("tepra-print-size").textContent = "";
@@ -4142,6 +4149,17 @@
         get("tepra-print-page").textContent = "";
       }
 
+      function setLabelPrintPages(pages, length, tapeWidth) {
+        const lengthMm = length + "mm";
+        const tapeMm = tapeWidth + "mm";
+        const area = get("tepra-print-area");
+        // Keep the printable box inside the page after browser and driver rounding.
+        area.style.setProperty("--tepra-page-width", lengthMm);
+        area.style.setProperty("--tepra-page-height", tapeMm);
+        area.replaceChildren(...pages);
+        get("tepra-print-page").textContent = "@page { size: " + lengthMm + " " + tapeMm + "; margin: 0; }";
+      }
+
       let pendingLabelPrint;
       let savingPrintResult = false;
 
@@ -4200,21 +4218,17 @@
         try {
           const pageLength = batchLabels.length ? batchPageLength() : undefined;
           const labels = batchLabels.length ? batchLabels : [undefined];
-          const area = get("tepra-print-area");
           let tapeWidth, lengthMm;
           const pages = labels.map((lines) => {
             const label = buildPrintableLabel(360, 0, pageLength, lines);
             ({ tapeWidth, lengthMm } = label);
             const page = document.createElement("div");
             page.className = "tepra-print-label";
-            page.style.width = lengthMm + "mm";
-            page.style.height = tapeWidth + "mm";
             page.style.padding = label.verticalMargin + "mm " + label.horizontalMargin + "mm";
             page.append(vectorLabel(label));
             return page;
           });
-          area.replaceChildren(...pages);
-          get("tepra-print-page").textContent = "@page { size: " + lengthMm + "mm " + tapeWidth + "mm; margin: 0; }";
+          setLabelPrintPages(pages, lengthMm, tapeWidth);
           printAndConfirm(standardPrintContext);
         } catch (error) {
           clearLabelPrint();
@@ -4700,9 +4714,10 @@
         try {
           const page = document.createElement("div");
           page.className = "tepra-print-label";
-          page.append(renderCustomLabel(design));
-          get("tepra-print-area").replaceChildren(page);
-          get("tepra-print-page").textContent = "@page { size: " + customLabelTape(design).length + "mm " + design.width + "mm; margin: 0; }";
+          const label = renderCustomLabel(design);
+          label.setAttribute("preserveAspectRatio", "xMinYMin meet");
+          page.append(label);
+          setLabelPrintPages([page], customLabelTape(design).length, design.width);
           printAndConfirm({ labels: [task?.title || get("custom-label-title").value.trim() || "デザイン作成のラベル"],
             preview: task ? get("custom-label-task-dialog") : undefined, customId: task?.id, error: errorElement });
         } catch (error) {
