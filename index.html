@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="bcca97c06cf2bb54a91d4ca67933b4c13fc96a17">
+  <meta name="sapp-release" content="add91f1a1982608fe89f9de537abf8bc65ef8d4f">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -283,9 +283,16 @@
     #room-checklist-items li.lost { border-inline-start-color: var(--lost-bar); background: var(--error-bg); }
     .room-checklist-detail { display: flex; width: 100%; min-width: 0; justify-content: space-between; align-items: center; gap: .5rem; padding: .375rem .5rem; text-align: start; background: transparent; color: inherit; }
     .room-checklist-detail:hover { background: var(--row-hover); }
+    #room-list-results { max-inline-size: 28rem; }
     #room-list-results:empty { display: none; }
     #room-list-results li { display: flex; align-items: center; }
-    #room-list-results input[type="checkbox"] { flex: 0 0 auto; margin: 0 .25rem 0 .5rem; }
+    #room-list-results input[type="checkbox"] {
+      flex: 0 0 auto; width: 1rem; height: 1rem; min-height: 0; padding: 0; margin: 0 .2rem 0 .4rem;
+    }
+    #room-list-results .room-checklist-detail {
+      min-height: 2rem; padding: .2rem .45rem; font-size: .875rem; line-height: 1.25;
+    }
+    #room-list-results .room-checklist-status { font-size: .8rem; }
     #room-list-preview-canvas { display: block; width: min(100%, 23rem); height: auto; margin-inline: auto;
       background: white; border: 1px solid var(--border); }
     #room-list-preview-nav { margin-block: .65rem; }
