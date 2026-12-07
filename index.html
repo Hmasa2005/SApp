@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="99695d1e4dd0ad6f73bc3606d436de6c7e14e09b">
+  <meta name="sapp-release" content="1567f9fdd7c18cfce6c2e2451416e1e81a3ed365">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -283,16 +283,16 @@
     #room-checklist-items li.lost { border-inline-start-color: var(--lost-bar); background: var(--error-bg); }
     .room-checklist-detail { display: flex; width: 100%; min-width: 0; justify-content: space-between; align-items: center; gap: .5rem; padding: .375rem .5rem; text-align: start; background: transparent; color: inherit; }
     .room-checklist-detail:hover { background: var(--row-hover); }
-    #room-list-results { list-style: none; padding: 0; display: grid; gap: .45rem; }
+    #room-list-results { list-style: none; padding: 0; display: grid; gap: .25rem; }
     #room-list-results:empty { display: none; }
-    .room-list-box { display: flex; align-items: center; gap: .45rem; padding-inline-start: .7rem;
+    .room-list-box { display: flex; align-items: center; gap: .2rem; padding-inline-start: .4rem;
       border: 1px solid var(--border); border-inline-start: .25rem solid var(--outline);
       border-radius: .45rem; background: var(--surface); }
     .room-list-box:has(input:checked) { border-inline-start-color: var(--progress); background: var(--item-hover); }
     .room-list-box input[type="checkbox"] { flex: 0 0 auto; margin: .25rem; }
-    .room-list-box .room-checklist-detail { border: 0; min-height: 2.75rem; }
+    .room-list-box .room-checklist-detail { border: 0; min-height: 2.125rem; padding: .2rem .45rem; line-height: 1.3; font-size: .9rem; }
     .room-list-box .room-checklist-detail strong { overflow-wrap: anywhere; }
-    .room-list-box .room-checklist-detail > span { flex: 0 0 auto; color: var(--muted); font-size: .875rem; }
+    .room-list-box .room-checklist-detail > span { flex: 0 0 auto; color: var(--muted); font-size: .8rem; }
     #room-list-preview-canvas { display: block; width: min(100%, 23rem); height: auto; margin-inline: auto;
       background: white; border: 1px solid var(--border); }
     #room-list-preview-nav { margin-block: .65rem; }
@@ -4245,8 +4245,9 @@
           preview.type = "button";
           preview.className = "room-checklist-detail";
           preview.setAttribute("aria-haspopup", "dialog");
+          preview.setAttribute("aria-label", room.name + "（" + room.id + "）の印刷プレビュー");
           preview.append(recoveryNode("strong", room.name + "（" + room.id + "）"),
-            recoveryNode("span", room.assets.length + "点・プレビュー"));
+            recoveryNode("span", room.assets.length + "点"));
           preview.addEventListener("click", () => openRoomListPreview(room));
           item.append(select, preview);
           return { item, select, room };
