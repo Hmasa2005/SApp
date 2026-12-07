@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="72f6e3c27ca16f18d20f0778dac97fe12c5e3bc3">
+  <meta name="sapp-release" content="99695d1e4dd0ad6f73bc3606d436de6c7e14e09b">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -283,6 +283,19 @@
     #room-checklist-items li.lost { border-inline-start-color: var(--lost-bar); background: var(--error-bg); }
     .room-checklist-detail { display: flex; width: 100%; min-width: 0; justify-content: space-between; align-items: center; gap: .5rem; padding: .375rem .5rem; text-align: start; background: transparent; color: inherit; }
     .room-checklist-detail:hover { background: var(--row-hover); }
+    #room-list-results { list-style: none; padding: 0; display: grid; gap: .45rem; }
+    #room-list-results:empty { display: none; }
+    .room-list-box { display: flex; align-items: center; gap: .45rem; padding-inline-start: .7rem;
+      border: 1px solid var(--border); border-inline-start: .25rem solid var(--outline);
+      border-radius: .45rem; background: var(--surface); }
+    .room-list-box:has(input:checked) { border-inline-start-color: var(--progress); background: var(--item-hover); }
+    .room-list-box input[type="checkbox"] { flex: 0 0 auto; margin: .25rem; }
+    .room-list-box .room-checklist-detail { border: 0; min-height: 2.75rem; }
+    .room-list-box .room-checklist-detail strong { overflow-wrap: anywhere; }
+    .room-list-box .room-checklist-detail > span { flex: 0 0 auto; color: var(--muted); font-size: .875rem; }
+    #room-list-preview-canvas { display: block; width: min(100%, 23rem); height: auto; margin-inline: auto;
+      background: white; border: 1px solid var(--border); }
+    #room-list-preview-nav { margin-block: .65rem; }
     .room-checklist-actions:not([hidden]) { display: flex; flex-wrap: wrap; gap: .375rem; padding: 0 .5rem .5rem; }
     .room-checklist-actions button { min-height: 2.25rem; padding: .25rem .5rem; font-size: .875rem; }
     .room-checklist-actions button:disabled { cursor: default; }
@@ -632,6 +645,16 @@
         <ul id="room-list-results" aria-label="追加した施設"></ul>
         <button id="room-list-export" type="button" disabled>印刷用PDFを保存</button>
         <button id="room-list-complete" type="button" hidden disabled>印刷済みにする</button>
+        <dialog id="room-list-preview" aria-labelledby="room-list-preview-title">
+          <h3 id="room-list-preview-title"></h3>
+          <canvas id="room-list-preview-canvas" width="891" height="1260" role="img" aria-label="印刷用の教室備品リスト"></canvas>
+          <div id="room-list-preview-nav" class="actions" hidden>
+            <button id="room-list-preview-prev" class="secondary" type="button">前へ</button>
+            <span id="room-list-preview-page" role="status"></span>
+            <button id="room-list-preview-next" class="secondary" type="button">次へ</button>
+          </div>
+          <form method="dialog"><button class="secondary" autofocus>閉じる</button></form>
+        </dialog>
       </section>
       <div id="classroom-view" hidden>
         <p id="room-last-upload" role="status"></p>
@@ -4213,12 +4236,19 @@
         const selected = new Set(roomListSelection.map(({ id }) => id));
         const controls = [...roomListRooms.values()].map((room) => {
           const item = document.createElement("li");
-          const label = document.createElement("label");
+          item.className = "room-list-box";
           const select = document.createElement("input");
           select.type = "checkbox";
           select.checked = selected.has(room.id);
-          label.append(select, document.createTextNode(room.name + "（" + room.id + "） ／ " + room.assets.length + "点"));
-          item.append(label);
+          select.setAttribute("aria-label", room.name + "（" + room.id + "）をPDF出力対象にする");
+          const preview = document.createElement("button");
+          preview.type = "button";
+          preview.className = "room-checklist-detail";
+          preview.setAttribute("aria-haspopup", "dialog");
+          preview.append(recoveryNode("strong", room.name + "（" + room.id + "）"),
+            recoveryNode("span", room.assets.length + "点・プレビュー"));
+          preview.addEventListener("click", () => openRoomListPreview(room));
+          item.append(select, preview);
           return { item, select, room };
         });
         const update = () => {
@@ -4409,6 +4439,49 @@
         if (!room.assets.length) ctx.fillText("本設置の備品はありません。", 2, 42);
         ctx.restore();
       }
+
+      let roomPreviewPanels = [];
+      let roomPreviewIndex = 0;
+
+      function drawRoomListPreview() {
+        const canvas = get("room-list-preview-canvas");
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(6, 0, 0, 6, 0, 0);
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, 148.5, 210);
+        drawRoomListPanel(ctx, roomPreviewPanels[roomPreviewIndex], 0);
+        get("room-list-preview-nav").hidden = roomPreviewPanels.length < 2;
+        get("room-list-preview-prev").disabled = roomPreviewIndex === 0;
+        get("room-list-preview-next").disabled = roomPreviewIndex === roomPreviewPanels.length - 1;
+        get("room-list-preview-page").textContent = (roomPreviewIndex + 1) + " / " + roomPreviewPanels.length;
+      }
+
+      function openRoomListPreview(room) {
+        const error = get("room-list-error");
+        error.textContent = "";
+        try {
+          const ctx = get("room-list-preview-canvas").getContext("2d");
+          if (!ctx) throw new Error("この端末ではプレビューを表示できません。");
+          roomPreviewPanels = roomListPanels(ctx, room);
+          roomPreviewIndex = 0;
+          get("room-list-preview-title").textContent = room.name + "（" + room.id + "）のプレビュー";
+          drawRoomListPreview();
+          openTaskDialog(get("room-list-preview"));
+        } catch (failure) {
+          error.textContent = failure.message;
+        }
+      }
+
+      get("room-list-preview-prev").addEventListener("click", () => {
+        if (roomPreviewIndex === 0) return;
+        roomPreviewIndex--;
+        drawRoomListPreview();
+      });
+      get("room-list-preview-next").addEventListener("click", () => {
+        if (roomPreviewIndex >= roomPreviewPanels.length - 1) return;
+        roomPreviewIndex++;
+        drawRoomListPreview();
+      });
 
       function classroomListPdf(rooms) {
         const canvas = document.createElement("canvas");
