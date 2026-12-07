@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="6bef1aef298dbaf9048791eecdb40a6b444b78e1">
+  <meta name="sapp-release" content="2a4ec3776b4d7d298a0e96a2b90ecec40d96a3a1">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -609,6 +609,18 @@
         <ol id="status-history-list" class="asset-id-history" hidden></ol>
         <button id="more-status-history" class="secondary" type="button" hidden>続きを表示</button>
       </div>
+      <section id="room-list-view" hidden aria-label="教室備品リスト">
+        <form id="room-list-reference" hidden>
+          <label for="room-list-facility">備品リストを出力する教室の施設ID</label>
+          <input id="room-list-facility" data-qr-input autocomplete="off" required>
+          <button type="submit">検索</button>
+        </form>
+        <p id="room-list-feedback" role="status"></p>
+        <p id="room-list-error" role="alert"></p>
+        <ul id="room-list-results"></ul>
+        <button id="room-list-export" type="button" disabled>印刷用PDFを保存</button>
+        <button id="room-list-complete" type="button" hidden disabled>印刷済みにする</button>
+      </section>
       <div id="classroom-view" hidden>
         <p id="room-last-upload" role="status"></p>
         <p id="room-zip-warning" hidden>本日の予約データが未登録です。［予約登録］からZIPを登録してください。</p>
@@ -1310,6 +1322,12 @@
       // 下の階層を持つ項目は { name: "項目名", children: [...] }、
       // 業務の入口は { name: "項目名" } として登録します。
       const menu = [
+        { name: "リスト", children: [
+          { name: "教室備品リスト", children: [
+            { name: "リスト参照", roomList: "reference" },
+            { name: "タスク", roomList: "tasks" }
+          ] }
+        ] },
         { name: "システム問題解決", recovery: true },
         {
           name: "教室点検", classroom: "overview",
@@ -1697,7 +1715,7 @@
         const entries = current ? current.children ?? [] : menu.filter((entry) => !entry.recovery || account?.admin);
         menuTitle.textContent = current?.name ?? "タスク";
         get("path").textContent = current ? ["タスク", ...trail.map(({ name }) => name)].join(" / ") : "タスクを選択してください";
-        get("placeholder").hidden = !current || Boolean(current.children || current.inspection || current.registration || current.facilityRegistration || current.facilityDeletion || current.storageLocation || current.statusChange || current.statusLookup || current.statusHistory || current.classroom || current.labelTasks || current.labelEditor || current.labelReprint || current.recovery);
+        get("placeholder").hidden = !current || Boolean(current.children || current.inspection || current.registration || current.facilityRegistration || current.facilityDeletion || current.storageLocation || current.statusChange || current.statusLookup || current.statusHistory || current.classroom || current.roomList || current.labelTasks || current.labelEditor || current.labelReprint || current.recovery);
         get("recovery-view").hidden = !current?.recovery;
         get("label-task-view").hidden = !current?.labelTasks;
         setLabelListOptions(false);
@@ -1717,6 +1735,7 @@
         if (current) helpButton.setAttribute("aria-label", current.name + "の詳細");
         resetInspection();
         renderClassroom(current?.classroom);
+        renderRoomLists(current?.roomList);
         unknownId.hidden = !current?.statusChange || current.name === "仮設置";
         back.hidden = trail.length === 0;
         back.setAttribute("aria-label", trail.length > 1 ? trail.at(-2).name + "に戻る" : "タスクに戻る");
@@ -1758,7 +1777,8 @@
       }
 
       function activateMenuEntry(entry) {
-        const focusTarget = entry?.labelReprint ? get("label-reprint-id") : entry?.statusLookup ? get("status-asset-id") :
+        const focusTarget = entry?.roomList === "reference" ? get("room-list-facility") :
+          entry?.labelReprint ? get("label-reprint-id") : entry?.statusLookup ? get("status-asset-id") :
           entry?.inspection || entry?.statusChange ? scanInput : menuTitle;
         focusTarget.focus();
         if (entry?.registration) loadRegistration();
@@ -4141,6 +4161,259 @@
           status.textContent = printerName + " に印刷を送信しました（指定長 " + label.lengthMm + " mm）。実際の印刷結果を確認してください。";
           await confirmPrintedLabels(standardPrintContext);
         });
+      });
+
+      let roomListGeneration = 0;
+      let roomListSelection = [];
+
+      function renderRoomLists(mode) {
+        const generation = ++roomListGeneration;
+        roomListSelection = [];
+        get("room-list-view").hidden = !mode;
+        get("room-list-reference").hidden = mode !== "reference";
+        get("room-list-export").disabled = true;
+        get("room-list-complete").hidden = true;
+        get("room-list-complete").disabled = true;
+        get("room-list-results").replaceChildren();
+        get("room-list-feedback").textContent = "";
+        get("room-list-error").textContent = "";
+        if (mode === "tasks") void loadRoomLists(mode, generation);
+      }
+
+      async function loadRoomLists(mode, generation, id = "") {
+        const feedback = get("room-list-feedback");
+        feedback.textContent = "備品リストを読み込んでいます…";
+        try {
+          const { lists } = await serverApi("room-lists/" + mode, { id });
+          if (generation !== roomListGeneration) return;
+          const results = get("room-list-results");
+          const controls = lists.map((room) => {
+            const item = document.createElement("li");
+            const label = document.createElement("label");
+            const select = document.createElement("input");
+            select.type = "checkbox";
+            select.checked = mode === "reference";
+            label.append(select, document.createTextNode(room.name + "（" + room.id + "） ／ " + room.assets.length + "点"));
+            item.append(label);
+            return { item, select, room };
+          });
+          const update = () => {
+            roomListSelection = controls.filter(({ select }) => select.checked).map(({ room }) => room);
+            get("room-list-export").disabled = !roomListSelection.length;
+            get("room-list-complete").disabled = true;
+          };
+          for (const { select } of controls) select.addEventListener("change", update);
+          results.replaceChildren(...controls.map(({ item }) => item));
+          feedback.textContent = lists.length ? "" : "印刷が必要な施設はありません。";
+          get("room-list-complete").hidden = mode !== "tasks" || !lists.length;
+          update();
+        } catch (error) {
+          if (generation !== roomListGeneration) return;
+          feedback.textContent = "";
+          get("room-list-error").textContent = error.message;
+          const input = get("room-list-facility");
+          if (mode === "reference") {
+            input.value = "";
+            input.focus();
+          }
+        }
+      }
+
+      get("room-list-reference").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const id = halfWidthQr(get("room-list-facility").value).trim();
+        if (!id) return;
+        renderRoomLists("reference");
+        void loadRoomLists("reference", roomListGeneration, id);
+      });
+
+      function roomListLines(ctx, value, width) {
+        const lines = [];
+        for (const paragraph of String(value).split("\n")) {
+          let line = "";
+          for (const character of paragraph) {
+            if (line && ctx.measureText(line + character).width > width) {
+              lines.push(line);
+              line = "";
+            }
+            line += character;
+          }
+          lines.push(line);
+        }
+        return lines;
+      }
+
+      function roomListPanels(ctx, room) {
+        const groups = new Map();
+        for (const [name, id] of room.assets) {
+          if (!groups.has(name)) groups.set(name, []);
+          groups.get(name).push(id);
+        }
+        const panels = [{ room, columns: [[]] }];
+        let remaining = 151;
+        for (const [name, ids] of groups) {
+          ctx.font = "bold 3.6px sans-serif";
+          const names = roomListLines(ctx, name || "名称未登録", 49).map((text) => ({ text, name: true }));
+          ctx.font = "2.9px sans-serif";
+          const identifiers = roomListLines(ctx, ids.join("、"), 49).map((text) => ({ text }));
+          const lines = [...names, ...identifiers];
+          for (let offset = 0; offset < lines.length; offset += 12) {
+            const chunk = lines.slice(offset, offset + 12);
+            if (offset) chunk.unshift({ text: "（続き）", name: true });
+            const height = Math.max(11, 4 + chunk.length * 4.4);
+            let panel = panels.at(-1);
+            if (height > remaining) {
+              if (panel.columns.length === 2) {
+                panel = { room, columns: [[]] };
+                panels.push(panel);
+              } else panel.columns.push([]);
+              remaining = 151;
+            }
+            panel.columns.at(-1).push({ lines: chunk, count: offset ? "" : String(ids.length), height });
+            remaining -= height;
+          }
+        }
+        return panels.map((panel, index) => ({ ...panel, number: index + 1, total: panels.length }));
+      }
+
+      function drawRoomListPanel(ctx, panel, offset) {
+        const { room } = panel;
+        ctx.save();
+        ctx.translate(offset + 6, 6);
+        ctx.strokeStyle = "#000";
+        ctx.fillStyle = "#000";
+        ctx.lineWidth = .32;
+        ctx.textBaseline = "top";
+        ctx.strokeRect(0, 0, 136.5, 198);
+        ctx.font = "bold 5px sans-serif";
+        const title = roomListLines(ctx, (room.name || room.id) + "　機器・備品", 105);
+        title.slice(0, 2).forEach((line, index) => ctx.fillText(line, 3, 3 + index * 6, 105));
+        ctx.font = "3px sans-serif";
+        ctx.fillText("施設ID " + room.id, 3, 17, 105);
+        ctx.fillText(new Date().toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" }) +
+          (panel.total > 1 ? "　" + panel.number + " / " + panel.total : ""), 3, 23);
+        const qr = document.createElement("canvas");
+        drawLabelQr(qr, room.id, 200);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(qr, 110, 2, 24, 24);
+        for (let column = 0; column < 2; column++) {
+          const x = column * 68.25;
+          let y = 29;
+          const row = (height) => {
+            ctx.strokeRect(x, y, 68.25, height);
+            ctx.strokeRect(x + 54, y, 14.25, height);
+          };
+          row(9);
+          ctx.font = "bold 3.5px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("品名・備品ID", x + 27, y + 2.5);
+          ctx.fillText("設置数", x + 61.125, y + 2.5);
+          y += 9;
+          for (const entry of panel.columns[column] ?? []) {
+            row(entry.height);
+            ctx.textAlign = "left";
+            entry.lines.forEach(({ text, name }, index) => {
+              ctx.font = name ? "bold 3.6px sans-serif" : "2.9px sans-serif";
+              ctx.fillText(text, x + 2, y + 2 + index * 4.4, 50);
+            });
+            ctx.font = "bold 3.7px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText(entry.count, x + 61.125, y + 2);
+            y += entry.height;
+          }
+          if (y < 189) row(189 - y);
+        }
+        ctx.textAlign = "left";
+        ctx.font = "bold 3.2px sans-serif";
+        ctx.fillText("※使用後は、所定の位置に戻してください。", 2, 192);
+        if (!room.assets.length) ctx.fillText("本設置の備品はありません。", 2, 42);
+        ctx.restore();
+      }
+
+      function classroomListPdf(rooms) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2970;
+        canvas.height = 2100;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("この端末ではPDFを作成できません。");
+        ctx.scale(10, 10);
+        const panels = rooms.flatMap((room) => roomListPanels(ctx, room));
+        const encoder = new TextEncoder();
+        const parts = [];
+        const offsets = [0];
+        let position = 0;
+        function push(value) {
+          const bytes = typeof value === "string" ? encoder.encode(value) : value;
+          parts.push(bytes);
+          position += bytes.length;
+        }
+        function object(id, ...content) {
+          offsets[id] = position;
+          push(id + " 0 obj\n");
+          content.forEach(push);
+          push("\nendobj\n");
+        }
+        const sheetCount = Math.ceil(panels.length / 2);
+        push("%PDF-1.4\n");
+        object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+        const kids = Array.from({ length: sheetCount }, (_, index) => (3 + index * 3) + " 0 R").join(" ");
+        object(2, "<< /Type /Pages /Count " + sheetCount + " /Kids [" + kids + "] >>");
+        for (let index = 0; index < sheetCount; index++) {
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, 297, 210);
+          drawRoomListPanel(ctx, panels[index * 2], 0);
+          if (panels[index * 2 + 1]) drawRoomListPanel(ctx, panels[index * 2 + 1], 148.5);
+          const jpeg = Uint8Array.from(atob(canvas.toDataURL("image/jpeg", .96).split(",")[1]), (byte) => byte.charCodeAt(0));
+          const id = 3 + index * 3;
+          const drawing = "q 841.89 0 0 595.28 0 0 cm /Sheet Do Q\n";
+          object(id, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /XObject << /Sheet " +
+            (id + 1) + " 0 R >> >> /Contents " + (id + 2) + " 0 R >>");
+          object(id + 1, "<< /Type /XObject /Subtype /Image /Width 2970 /Height 2100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " +
+            jpeg.length + " >>\nstream\n", jpeg, "\nendstream");
+          object(id + 2, "<< /Length " + drawing.length + " >>\nstream\n" + drawing + "endstream");
+        }
+        const xref = position;
+        push("xref\n0 " + offsets.length + "\n0000000000 65535 f \n");
+        for (const offset of offsets.slice(1)) push(String(offset).padStart(10, "0") + " 00000 n \n");
+        push("trailer\n<< /Size " + offsets.length + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n");
+        return new Blob(parts, { type: "application/pdf" });
+      }
+
+      get("room-list-export").addEventListener("click", () => {
+        if (!roomListSelection.length) return;
+        const error = get("room-list-error");
+        error.textContent = "";
+        try {
+          const url = URL.createObjectURL(classroomListPdf(roomListSelection));
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = (roomListSelection.length === 1 ? roomListSelection[0].id : "教室備品リスト") + ".pdf";
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 30000);
+          get("room-list-complete").disabled = false;
+        } catch (failure) {
+          error.textContent = failure.message;
+        }
+      });
+
+      get("room-list-complete").addEventListener("click", async () => {
+        if (!roomListSelection.length || !confirm("選択した施設の備品リストを印刷済みにしますか？")) return;
+        const generation = roomListGeneration;
+        const tasks = roomListSelection.map(({ id, version }) => ({ id, version }));
+        const button = get("room-list-complete");
+        button.disabled = true;
+        try {
+          const result = await serverApi("room-lists/complete", { tasks });
+          if (generation !== roomListGeneration) return;
+          renderRoomLists("tasks");
+          if (result.completed !== tasks.length) {
+            get("room-list-error").textContent = "印刷後に備品リストが更新された施設は、タスクに残しています。";
+          }
+        } catch (error) {
+          if (generation !== roomListGeneration) return;
+          get("room-list-error").textContent = error.message;
+          button.disabled = false;
+        }
       });
 
       function clearLabelPrint() {
