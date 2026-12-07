@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="a569cd201da07a49c538a424c8c1803e8fcac3df">
+  <meta name="sapp-release" content="6bef1aef298dbaf9048791eecdb40a6b444b78e1">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -6653,9 +6653,10 @@
         const worksheets = workbook + "/worksheets";
         const path = worksheets + "/" + encodeURIComponent(name);
         const fields = headers ? [...headers, ...deletionFields] : ["備品ID"];
+        const addedInventoryFields = [detailField, "特徴"];
         let sheet;
         try {
-          sheet = await readSheet(name, headers ? headers.filter((field) => field !== detailField) : fields, token, workbook, true);
+          sheet = await readSheet(name, headers ? headers.filter((field) => !addedInventoryFields.includes(field)) : fields, token, workbook, true);
         } catch (error) {
           if (error.status !== 404) throw error;
           if (!headers) return null;
@@ -6671,31 +6672,38 @@
               (present.length && sheet.header.filter(Boolean).slice(-present.length).join() !== present.join())) {
             throw new Error("「備品削除」シートの末尾に「削除日時」「削除者」の列を置いてください。");
           }
-          if (missing.length || !sheet.header.includes(detailField)) {
-            const hasDetail = sheet.header.includes(detailField);
-            const existing = headers.filter((field) => hasDetail || field !== detailField);
+          const missingInventory = addedInventoryFields.filter((field) => headers.includes(field) && !sheet.header.includes(field));
+          if (missing.length || missingInventory.length) {
+            const existing = headers.filter((field) => !missingInventory.includes(field));
             const table = await appendDestination(sheet, [...existing, ...present], token);
-            const additions = [...(!hasDetail && !present.length ? [detailField] : []), ...missing];
+            const insert = present.length ? missingInventory : [];
+            const additions = present.length ? missing : [...missingInventory, ...missing];
             if (table) {
-              if (!hasDetail && present.length) {
-                await graph(table.path + "/columns/add", token,
-                  { name: detailField, index: table.header.indexOf(present[0]) }, "POST");
+              const index = present.length ? table.header.indexOf(present[0]) : -1;
+              for (const [offset, field] of insert.entries()) {
+                await graph(table.path + "/columns/add", token, { name: field, index: index + offset }, "POST");
               }
               for (const field of additions) await graph(table.path + "/columns/add", token, { name: field }, "POST");
             } else {
               const row = sheet.firstDataRow - 1;
               let width = sheet.header.length;
-              if (!hasDetail && present.length) {
+              if (insert.length) {
                 const index = sheet.header.indexOf(present[0]);
-                const reuseBlank = index > 0 && !sheet.header[index - 1] && sheet.rows.every((entry) => !entry[index - 1]);
-                const column = columnLetter(sheet.columnOffset + index - Number(reuseBlank));
-                if (!reuseBlank) {
+                let reuse = 0;
+                while (reuse < insert.length && index > reuse &&
+                       !sheet.header[index - reuse - 1] && sheet.rows.every((entry) => !entry[index - reuse - 1])) reuse++;
+                const shift = insert.length - reuse;
+                if (shift) {
+                  const first = columnLetter(sheet.columnOffset + index);
+                  const last = columnLetter(sheet.columnOffset + index + shift - 1);
                   const bottom = row + sheet.rows.length;
-                  const range = path + "/range(address='" + column + row + ":" + column + bottom + "')";
-                  await graph(range + "/insert", token, { shift: "Right" }, "POST");
-                  width++;
+                  await graph(path + "/range(address='" + first + row + ":" + last + bottom + "')/insert",
+                    token, { shift: "Right" }, "POST");
+                  width += shift;
                 }
-                await graph(path + "/range(address='" + column + row + "')", token, { values: [[detailField]] });
+                const first = columnLetter(sheet.columnOffset + index - reuse);
+                const last = columnLetter(sheet.columnOffset + index + shift - 1);
+                await graph(path + "/range(address='" + first + row + ":" + last + row + "')", token, { values: [insert] });
               }
               if (additions.length) {
                 const start = columnLetter(sheet.columnOffset + width) + row;
