@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="a761d138c763958f9bedaa53930d009ea960a0e4">
+  <meta name="sapp-release" content="da364e87af7ef139cf71a031b6d17f908dc4d28a">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -912,7 +912,7 @@
         </div>
       </fieldset>
       <p id="tepra-print-size" role="status"></p>
-      <p id="tepra-print-instructions">印刷画面でテプラを選び、用紙設定のテープ幅とテープ長を上のサイズに合わせてください。420 mmなど別の長さが表示された場合は、プリンターのプロパティでテープ長を変更し、プレビューを確認してください。変更できない場合はPNGを保存し、テプラの専用アプリで印刷してください。</p>
+      <p id="tepra-print-instructions">印刷画面でテープ幅・テープ長を上のサイズに合わせ、設定できる場合は倍率を100%、余白を「なし」にしてください。420 mmなど別の長さが表示された場合は、プリンターのプロパティでテープ長を変更します。変更できない場合は［ラベル画像の保存］から専用アプリで印刷できます。</p>
       <details id="tepra-direct-options" hidden>
         <summary>テプラで直接印刷（Windows・試験版）</summary>
         <p>Windows PCにWebAPI用通信モジュールとテプラのドライバーをインストールします。Webアプリの配信先には公式SDKのJavaScriptを <code>tepra-print-sdk.js</code> として配置してください。
@@ -3919,8 +3919,9 @@
         context.fillRect(0, 0, canvas.width, height);
         context.fillStyle = "#000";
         context.textBaseline = "middle";
-        const left = Math.floor((width - contentWidth) / 2);
-        const faces = flag ? [left, left + face + wrap] : [left];
+        // Fixed lengths and batch pages can be wider than the artwork.
+        // Start at the selected margin and keep the flag's wrap area centered.
+        const faces = flag ? [0, Math.floor((width - wrap) / 2) + wrap] : [0];
         const qrTop = Math.floor((height - qr.height) / 2);
         const textOffset = qr.width + gap;
         const textY = lines.map((_, index) => height * (index + 1) / 4);
