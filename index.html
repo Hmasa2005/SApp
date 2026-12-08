@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="83eed25ab237214b55a902dfef34f59d06b70b78">
+  <meta name="sapp-release" content="6fbe81b10d21482fbb8c3375b06ff04dc6130b06">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -488,7 +488,7 @@
       <h2 id="excel-title" tabindex="-1">接続先を入力</h2>
       <p>この画面で接続QRを読み取ってください。IPアドレスを入力する場合は、下の［手入力］を選んでください。</p>
       <form id="excel-form">
-        <div><button id="excel-manual-entry" type="button" aria-controls="excel-manual-fields" aria-expanded="false">手入力</button></div>
+        <div><button type="button" data-id-manual="excel-url" aria-controls="excel-manual-fields" aria-expanded="false">手入力</button></div>
         <div id="excel-manual-fields" hidden>
           <label for="excel-url">接続先のIPアドレス</label>
           <input id="excel-url" data-qr-input data-scan-enter inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="1024" required>
@@ -541,8 +541,11 @@
       <form id="label-reprint-form" hidden>
         <label for="label-reprint-id">再印刷する備品の備品ID</label>
         <span id="label-reprint-hint" class="input-hint">備品のQRコードを読み取るか、備品IDを入力してください。</span>
-        <input id="label-reprint-id" data-qr-input data-scan-enter aria-describedby="label-reprint-hint" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
-        <button id="label-reprint-submit" type="submit">ラベルを確認</button>
+        <button class="secondary" type="button" data-id-manual="label-reprint-id" aria-controls="label-reprint-id-manual-fields" aria-expanded="false">手入力</button>
+        <div id="label-reprint-id-manual-fields" hidden>
+          <input id="label-reprint-id" data-qr-input data-scan-enter aria-describedby="label-reprint-hint" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+          <button id="label-reprint-submit" type="submit">ラベルを確認</button>
+        </div>
         <p id="label-reprint-status" role="status"></p>
         <p id="label-reprint-error" role="alert"></p>
       </form>
@@ -617,8 +620,11 @@
         <form id="asset-status-form">
           <label for="status-asset-id">確認したい備品の備品ID</label>
           <span id="status-asset-hint" class="input-hint">備品に貼られたQRコードを読み取るか、ラベルに印字された備品IDを入力してください。</span>
-          <input id="status-asset-id" data-qr-input data-scan-enter autocorrect="off" aria-describedby="status-asset-hint" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-          <button id="asset-status-submit" type="submit">備品を確認</button>
+          <button class="secondary" type="button" data-id-manual="status-asset-id" aria-controls="status-asset-id-manual-fields" aria-expanded="false">手入力</button>
+          <div id="status-asset-id-manual-fields" hidden>
+            <input id="status-asset-id" data-qr-input data-scan-enter autocorrect="off" aria-describedby="status-asset-hint" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+            <button id="asset-status-submit" type="submit">備品を確認</button>
+          </div>
           <button id="asset-status-unknown" class="secondary" type="button">備品IDが不明</button>
         </form>
         <p id="asset-status-feedback" role="status"></p>
@@ -641,9 +647,12 @@
       <section id="room-list-view" hidden aria-label="教室備品リスト">
         <form id="room-list-reference" hidden>
           <label for="room-list-facility">備品リストを出力する教室の施設ID</label>
-          <div class="room-list-entry">
-            <input id="room-list-facility" data-qr-input data-scan-enter autocomplete="off" required>
-            <button type="submit">一覧に追加</button>
+          <button class="secondary" type="button" data-id-manual="room-list-facility" aria-controls="room-list-facility-manual-fields" aria-expanded="false">手入力</button>
+          <div id="room-list-facility-manual-fields" hidden>
+            <div class="room-list-entry">
+              <input id="room-list-facility" data-qr-input data-scan-enter autocomplete="off" required>
+              <button type="submit">一覧に追加</button>
+            </div>
           </div>
         </form>
         <button id="room-list-picker-open" class="secondary" type="button" aria-haspopup="dialog" hidden>施設IDが不明・学舎から選ぶ</button>
@@ -772,8 +781,11 @@
         <form id="inspection-form">
           <label for="scan-id" id="scan-label">点検する施設の施設ID</label>
           <span id="scan-hint" class="input-hint"></span>
-          <input id="scan-id" data-qr-input data-scan-enter autocorrect="off" aria-describedby="scan-hint" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-          <button type="submit">確定</button>
+          <button class="secondary" type="button" data-id-manual="scan-id" aria-controls="scan-id-manual-fields" aria-expanded="false">手入力</button>
+          <div id="scan-id-manual-fields" hidden>
+            <input id="scan-id" data-qr-input data-scan-enter autocorrect="off" aria-describedby="scan-hint" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+            <button type="submit">確定</button>
+          </div>
         </form>
         <div class="actions">
           <button id="unknown-facility" class="secondary" type="button" hidden>施設IDが不明</button>
@@ -866,13 +878,22 @@
                 <select id="facility-registration-campus" required></select>
                 <div id="facility-registration-campus-new" hidden>
                   <label for="facility-registration-campus-id">新しい学舎ID</label>
-                  <input id="facility-registration-campus-id" data-qr-input autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="100" autocomplete="off">
+                  <button class="secondary" type="button" data-id-manual="facility-registration-campus-id" aria-controls="facility-registration-campus-id-manual-fields" aria-expanded="false" aria-label="学舎IDを手入力">手入力</button>
+                  <div id="facility-registration-campus-id-manual-fields" hidden>
+                    <input id="facility-registration-campus-id" data-qr-input autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="100" autocomplete="off">
+                  </div>
                   <label for="facility-registration-campus-name">新しい学舎名称</label>
                   <input id="facility-registration-campus-name" maxlength="100">
                 </div>
               </div>
               <div><label for="facility-registration-name">施設名</label><input id="facility-registration-name" required maxlength="100"></div>
-              <div><label for="facility-registration-id">施設ID</label><input id="facility-registration-id" data-qr-input autocapitalize="none" autocorrect="off" spellcheck="false" required maxlength="100" autocomplete="off"></div>
+              <div>
+                <label for="facility-registration-id">施設ID</label>
+                <button class="secondary" type="button" data-id-manual="facility-registration-id" aria-controls="facility-registration-id-manual-fields" aria-expanded="false" aria-label="施設IDを手入力">手入力</button>
+                <div id="facility-registration-id-manual-fields" hidden>
+                  <input id="facility-registration-id" data-qr-input autocapitalize="none" autocorrect="off" spellcheck="false" required maxlength="100" autocomplete="off">
+                </div>
+              </div>
             </div>
           </fieldset>
           <button id="facility-registration-save" type="submit">登録</button>
@@ -1097,10 +1118,14 @@
     <dialog id="inspection-confirm" aria-labelledby="inspection-confirm-title">
       <h2 id="inspection-confirm-title">備品IDを再確認</h2>
       <p id="inspection-confirm-target"></p>
+      <p id="inspection-confirm-error" role="alert"></p>
       <form id="inspection-confirm-form" method="dialog">
         <label for="inspection-confirm-id">詳細状況を記録する備品のQRコードを、もう一度読み取ってください</label>
-        <input id="inspection-confirm-id" data-qr-input data-scan-enter autocorrect="off" required autocomplete="off" autocapitalize="off" spellcheck="false" autofocus>
-        <button type="submit" value="confirm">詳細状況を保存</button>
+        <button class="secondary" type="button" data-id-manual="inspection-confirm-id" aria-controls="inspection-confirm-id-manual-fields" aria-expanded="false">手入力</button>
+        <div id="inspection-confirm-id-manual-fields" hidden>
+          <input id="inspection-confirm-id" data-qr-input data-scan-enter autocorrect="off" required autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button type="submit" value="confirm">詳細状況を保存</button>
+        </div>
         <button id="inspection-confirm-cancel" class="secondary" type="button">キャンセル</button>
       </form>
     </dialog>
@@ -1159,9 +1184,12 @@
       <form id="move-location-form" method="dialog" hidden>
         <label for="move-facility-id" id="move-facility-label">備品の移動先となる施設の施設ID</label>
         <span id="move-facility-hint" class="input-hint"></span>
-        <input id="move-facility-id" data-qr-input data-scan-enter autocorrect="off" aria-describedby="move-facility-hint" required autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="secondary" type="button" data-id-manual="move-facility-id" aria-controls="move-facility-id-manual-fields" aria-expanded="false">手入力</button>
+        <div id="move-facility-id-manual-fields" hidden>
+          <input id="move-facility-id" data-qr-input data-scan-enter autocorrect="off" aria-describedby="move-facility-hint" required autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button type="submit" value="location">確定</button>
+        </div>
         <p id="move-error" role="alert"></p>
-        <button type="submit" value="location">確定</button>
         <button id="unknown-move-facility" class="secondary" type="button">施設IDが不明</button>
       </form>
       <button id="cancel-move" class="secondary" type="button">キャンセル</button>
@@ -1316,19 +1344,48 @@
         qrUpdateTimers.set(input, setTimeout(() => {
           qrUpdateTimers.delete(input);
           if (!finishQrValue(input) || !qrEnterPending.delete(input)) return;
-          if (document.activeElement === input && /^[!-~]+$/.test(input.value.trim())) input.form?.requestSubmit();
+          if (document.activeElement === input && /^[!-~]+$/.test(input.value.trim())) submitQrInput(input);
         }, 30));
       }
 
+            function qrManualButton(input) {
+        return document.querySelector(`button[data-id-manual="${input.id}"]`);
+      }
+
+      document.addEventListener("click", (event) => {
+        const button = event.target.closest?.("button[data-id-manual]");
+        if (!button) return;
+        const input = document.getElementById(button.dataset.idManual);
+        document.getElementById(button.getAttribute("aria-controls")).hidden = false;
+        button.setAttribute("aria-expanded", "true");
+        input.focus();
+      });
+
       function qrKeyboardTarget(target) {
         if (target.matches?.(qrInputSelector)) return target;
-        if (target.closest?.("input, textarea, select, [contenteditable], button, summary, a")) return;
+        if (target.closest?.("input, textarea, select, [contenteditable], summary, a")) return;
+        const manual = target.closest?.("button[data-id-manual]");
+        if (manual) return document.getElementById(manual.dataset.idManual);
         const scope = [...document.querySelectorAll("dialog[open]")].at(-1) ?? document;
-        const fields = [...scope.querySelectorAll('input[data-scan-enter]:not(:disabled):not([readonly])')]
-          .filter((input) => input.getClientRects().length ||
-            (input.id === "excel-url" && !get("excel-screen").hidden));
+        const fields = [...scope.querySelectorAll(qrInputSelector)]
+          .filter((input) => !input.disabled && !input.readOnly &&
+            (input.getClientRects().length || qrManualButton(input)?.getClientRects().length));
         if (fields.length === 1) return fields[0];
       }
+
+      function submitQrInput(input) {
+        const form = input.form;
+        form?.requestSubmit(form.querySelector('button[type="submit"]') ?? undefined);
+      }
+
+      document.addEventListener("invalid", (event) => {
+        const input = event.target;
+        if (input.form?.id !== "facility-registration-form" || !input.matches(qrInputSelector) || input.getClientRects().length) return;
+        event.preventDefault();
+        const label = input.labels[0].textContent;
+        get("facility-registration-error").textContent = label + "のQRを読み取るか、［手入力］から入力してください。";
+        qrManualButton(input)?.focus();
+      }, true);
 
       function qrKeyCharacter(event) {
         const character = halfWidthQr(event.key);
@@ -1358,13 +1415,14 @@
         const state = qrComposition.get(input);
         const enter = event.key === "Enter" || event.code === "Enter" || event.code === "NumpadEnter";
         if (enter && input.hasAttribute("data-scan-enter")) {
+          if (!input.value.trim() && !state?.active) return;
           if (state?.active) {
             qrEnterPending.add(input);
             return;
           }
           event.preventDefault();
           finishQrValue(input);
-          if (input.value.trim()) input.form?.requestSubmit();
+          if (input.value.trim()) submitQrInput(input);
           return;
         }
         const character = qrKeyCharacter(event);
@@ -1899,7 +1957,7 @@
       function showScreen(name) {
         if (name === "excel" && get("excel-screen").hidden) {
           get("excel-manual-fields").hidden = true;
-          get("excel-manual-entry").setAttribute("aria-expanded", "false");
+          document.querySelector('[data-id-manual="excel-url"]').setAttribute("aria-expanded", "false");
         }
         for (const screen of ["login", "excel", "menu"]) {
           get(screen + "-screen").hidden = screen !== name;
@@ -2593,12 +2651,6 @@
           connectButton.disabled = false;
         }
       }
-
-      get("excel-manual-entry").addEventListener("click", () => {
-        get("excel-manual-fields").hidden = false;
-        get("excel-manual-entry").setAttribute("aria-expanded", "true");
-        excelInput.focus();
-      });
 
       get("excel-form").addEventListener("submit", (event) => {
         event.preventDefault();
@@ -7188,12 +7240,12 @@
       const inspectionConfirm = get("inspection-confirm");
       const inspectionConfirmId = get("inspection-confirm-id");
       get("inspection-confirm-cancel").addEventListener("click", () => inspectionConfirm.close("cancel"));
-      inspectionConfirmId.addEventListener("input", () => inspectionConfirmId.setCustomValidity(""));
+      inspectionConfirmId.addEventListener("input", () => { get("inspection-confirm-error").textContent = ""; });
 
       async function confirmInspectedAsset(id, name, scannedId) {
         get("inspection-confirm-target").textContent = name + "（" + id + "）";
         inspectionConfirmId.value = "";
-        inspectionConfirmId.setCustomValidity("");
+        get("inspection-confirm-error").textContent = "";
         inspectionConfirm.returnValue = "";
         const form = get("inspection-confirm-form");
         const validate = (event) => {
@@ -7201,8 +7253,7 @@
           if (confirmation === id || confirmation === scannedId) return;
           event.preventDefault();
           inspectionConfirmId.value = "";
-          inspectionConfirmId.setCustomValidity("最初に読み取った備品と同じ備品IDを入力してください。");
-          inspectionConfirmId.reportValidity();
+          get("inspection-confirm-error").textContent = "最初に読み取った備品と同じ備品IDを入力してください。";
           inspectionConfirmId.focus();
         };
         form.addEventListener("submit", validate);
