@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="eef602ad6859535dcb131ab4b1d201643bf1318a">
+  <meta name="sapp-release" content="da0b6082185641c07610f2112fa4e17b15a19405">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -1531,7 +1531,7 @@
         "リスト参照": [
           "施設IDを入力してEnterを押すか、施設のQRコードを読み取ると、施設が一覧に追加されます。続けて複数の施設を追加できます。",
           "施設IDが分からない場合は［施設IDが不明・学舎から選ぶ］を開きます。選んだ施設だけを追加することも、学舎内の施設を一括追加することもできます。",
-          "施設の行を押すと、印刷プレビューを確認できます。備品管理場所は「保管中」、それ以外の施設は「本設置」の備品を表示します。左側のチェックボックスで印刷対象を選びます。",
+          "施設の行を押すと印刷プレビューが開きます。備品管理場所は「保管中」と「本設置」、それ以外の施設は現在位置がその施設の「本設置」「紛失」「破損」の備品を表示します。左側のチェックボックスで印刷対象を選びます。",
           "用紙サイズを選んで［印刷］を押します。1枚にA5縦は1施設、A4横は2施設、A3縦は4施設分を配置します。収まりきらない場合は次の用紙に続きます。"
         ],
         "タスク": [
@@ -4448,6 +4448,9 @@
         return lines;
       }
 
+      const roomListLineHeight = 3.85;
+      const roomListRowInset = 1.4;
+
       function roomListPanels(ctx, room) {
         const groups = new Map();
         for (const [name, id] of room.assets) {
@@ -4465,7 +4468,7 @@
           for (let offset = 0; offset < lines.length; offset += 12) {
             const chunk = lines.slice(offset, offset + 12);
             if (offset) chunk.unshift({ text: "（続き）", name: true });
-            const height = Math.max(11, 4 + chunk.length * 4.4);
+            const height = Math.max(9.5, roomListRowInset * 2 + chunk.length * roomListLineHeight);
             let panel = panels.at(-1);
             if (height > remaining) {
               if (panel.columns.length === 2) {
@@ -4522,11 +4525,11 @@
             ctx.textAlign = "left";
             entry.lines.forEach(({ text, name }, index) => {
               ctx.font = name ? "bold 3.6px sans-serif" : "2.9px sans-serif";
-              ctx.fillText(text, x + 2, y + 2 + index * 4.4, 50);
+              ctx.fillText(text, x + 2, y + roomListRowInset + index * roomListLineHeight, 50);
             });
             ctx.font = "bold 3.7px sans-serif";
             ctx.textAlign = "center";
-            ctx.fillText(entry.count, x + 61.125, y + 2);
+            ctx.fillText(entry.count, x + 61.125, y + roomListRowInset);
             y += entry.height;
           }
           if (y < 189) row(189 - y);
@@ -4534,7 +4537,7 @@
         ctx.textAlign = "left";
         ctx.font = "bold 3.2px sans-serif";
         ctx.fillText("※使用後は、所定の位置に戻してください。", 2, 192);
-        if (!room.assets.length) ctx.fillText((room.assetStatus || "本設置") + "の備品はありません。", 2, 42);
+        if (!room.assets.length) ctx.fillText("表示対象の備品はありません。", 2, 42);
         ctx.restore();
       }
 
