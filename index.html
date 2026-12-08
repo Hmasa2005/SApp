@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="69a7988e46c4e85581d078544f1609cf0a15de77">
+  <meta name="sapp-release" content="83eed25ab237214b55a902dfef34f59d06b70b78">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -488,10 +488,12 @@
       <h2 id="excel-title" tabindex="-1">接続先を入力</h2>
       <p>この画面で接続QRを読み取ってください。IPアドレスを入力する場合は、下の［手入力］を選んでください。</p>
       <form id="excel-form">
-        <label for="excel-url">接続先のIPアドレス</label>
-        <input id="excel-url" data-qr-input data-scan-enter inputmode="none" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="1024" required>
-        <button id="check-excel" type="submit">接続する</button>
-        <div><button id="excel-manual-entry" type="button">手入力</button></div>
+        <div><button id="excel-manual-entry" type="button" aria-controls="excel-manual-fields" aria-expanded="false">手入力</button></div>
+        <div id="excel-manual-fields" hidden>
+          <label for="excel-url">接続先のIPアドレス</label>
+          <input id="excel-url" data-qr-input data-scan-enter inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="1024" required>
+          <button id="check-excel" type="submit">接続する</button>
+        </div>
       </form>
       <p id="excel-check-status" role="status"></p>
       <p id="excel-check-error" role="alert"></p>
@@ -1323,7 +1325,8 @@
         if (target.closest?.("input, textarea, select, [contenteditable], button, summary, a")) return;
         const scope = [...document.querySelectorAll("dialog[open]")].at(-1) ?? document;
         const fields = [...scope.querySelectorAll('input[data-scan-enter]:not(:disabled):not([readonly])')]
-          .filter((input) => input.getClientRects().length);
+          .filter((input) => input.getClientRects().length ||
+            (input.id === "excel-url" && !get("excel-screen").hidden));
         if (fields.length === 1) return fields[0];
       }
 
@@ -1374,7 +1377,7 @@
           return;
         }
         finishQrValue(input);
-        if (document.activeElement !== input) input.focus();
+        if (document.activeElement !== input && input.getClientRects().length) input.focus();
         const { selectionStart, selectionEnd } = input;
         if (input.maxLength < 0 || input.value.length - (selectionEnd - selectionStart) < input.maxLength) {
           input.setRangeText(character, selectionStart, selectionEnd, "end");
@@ -1894,7 +1897,10 @@
       }
 
       function showScreen(name) {
-        if (name === "excel" && get("excel-screen").hidden) excelInput.inputMode = "none";
+        if (name === "excel" && get("excel-screen").hidden) {
+          get("excel-manual-fields").hidden = true;
+          get("excel-manual-entry").setAttribute("aria-expanded", "false");
+        }
         for (const screen of ["login", "excel", "menu"]) {
           get(screen + "-screen").hidden = screen !== name;
         }
@@ -2579,7 +2585,7 @@
           } else {
             get("excel-check-error").textContent = failure.message;
             clearConnectionCapture();
-            excelInput.focus();
+            (get("excel-manual-fields").hidden ? get("excel-title") : excelInput).focus();
           }
         } finally {
           get("excel-check-status").textContent = "";
@@ -2589,8 +2595,8 @@
       }
 
       get("excel-manual-entry").addEventListener("click", () => {
-        excelInput.blur();
-        excelInput.inputMode = "url";
+        get("excel-manual-fields").hidden = false;
+        get("excel-manual-entry").setAttribute("aria-expanded", "true");
         excelInput.focus();
       });
 
