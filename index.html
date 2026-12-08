@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="ae7ea07c670e004939eb69141126ab9f32ea014f">
+  <meta name="sapp-release" content="bb1179f3e8d644871b4a04c67798f6ca98cea644">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -309,6 +309,7 @@
     #room-list-preview-canvas { display: block; width: min(100%, 23rem); height: auto; margin-inline: auto;
       background: white; border: 1px solid var(--border); }
     #room-list-preview-nav { margin-block: .65rem; }
+    #excel-captured-address { overflow-wrap: anywhere; }
     .room-checklist-actions:not([hidden]) { display: flex; flex-wrap: wrap; gap: .375rem; padding: 0 .5rem .5rem; }
     .room-checklist-actions button { min-height: 2.25rem; padding: .25rem .5rem; font-size: .875rem; }
     .room-checklist-actions button:disabled { cursor: default; }
@@ -486,12 +487,12 @@
 
     <section id="excel-screen" aria-labelledby="excel-title" hidden>
       <h2 id="excel-title" tabindex="-1">接続先を入力</h2>
-      <p>接続先のIPアドレスを入力するか、接続QRを読み取り、Enterを押してください。</p>
-      <form id="excel-form">
-        <label for="excel-url">接続先のIPアドレス</label>
-        <input id="excel-url" data-qr-input data-scan-enter inputmode="url" autocorrect="off" type="text" placeholder="127.0.0.1" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-        <button id="check-excel" type="submit">接続する</button>
-      </form>
+      <p>この画面で接続QRを読み取るか、キーボードでIPアドレスを打ち、Enterを押してください。</p>
+      <p id="excel-captured-address" hidden></p>
+      <div class="actions">
+        <button id="check-excel" type="button" disabled>接続する</button>
+        <button id="excel-paste-address" class="secondary" type="button" hidden>接続先を貼り付け</button>
+      </div>
       <p id="excel-check-status" role="status"></p>
       <p id="excel-check-error" role="alert"></p>
       <ul id="excel-check-results" aria-label="ブックの確認結果" hidden></ul>
@@ -1680,8 +1681,8 @@
       const get = (id) => document.getElementById(id);
       const loginButton = get("login");
       const logoutButton = get("logout");
-      const excelForm = get("excel-form");
-      const excelInput = get("excel-url");
+      const connectionScreen = get("excel-screen");
+      const connectButton = get("check-excel");
       const menuTitle = get("menu-title");
       const items = get("items");
       const helpButton = get("function-help");
@@ -2139,7 +2140,7 @@
         microsoftLogin = { accessToken: microsoft.accessToken, idToken: microsoft.idToken };
         account = microsoft.account || cached;
         void loadAvatar(microsoft.accessToken);
-        setConnectionInput(retry.value);
+        clearConnectionCapture();
         showScreen("excel");
         await connectFromInput(retry.value, false);
         return true;
@@ -2188,17 +2189,12 @@
             account = microsoft.account;
             void loadAvatar(microsoft.accessToken);
           }
-          excelForm.reset();
-          setConnectionInput(teamsTab ? configuredApiOrigin() : "");
+          clearConnectionCapture();
           resetExcelCheck();
           showScreen("excel");
-          excelInput.focus();
           const reconnect = pendingConnectionInput || (initialCode ? initialPairUrl : "");
           pendingConnectionInput = "";
-          if (reconnect) {
-            setConnectionInput(reconnect);
-            await connectFromInput(excelInput.value);
-          }
+          if (reconnect) await connectFromInput(reconnect);
         } catch (failure) {
           const target = account ? get("excel-check-error") : error;
           target.textContent = failure.message || String(failure);
@@ -2269,18 +2265,20 @@
       let connectionExpiresAt;
       let restorePath;
       let restoreRoom;
-      let replaceConnectionInput = false;
+      let capturedConnection = "";
+      let connectionBusy = false;
+      const captureOutput = get("excel-captured-address");
 
-      function setConnectionInput(value) {
-        excelInput.value = value;
-        replaceConnectionInput = Boolean(value);
+      function showConnectionCapture() {
+        captureOutput.hidden = !capturedConnection;
+        captureOutput.textContent = capturedConnection;
+        connectButton.disabled = connectionBusy || !capturedConnection;
       }
 
-      excelInput.addEventListener("beforeinput", () => {
-        if (!replaceConnectionInput) return;
-        replaceConnectionInput = false;
-        excelInput.select();
-      });
+      function clearConnectionCapture() {
+        capturedConnection = "";
+        showConnectionCapture();
+      }
 
       function forgetWorkspace() {
         try { localStorage.removeItem(workspaceKey); } catch {}
@@ -2350,9 +2348,8 @@
         account = { name: login.name, email: login.email, username: login.username };
         const saved = savedWorkspace();
         if (!saved && !initialCode && !retry) {
-          setConnectionInput("");
+          clearConnectionCapture();
           showScreen("excel");
-          excelInput.focus();
           void loadAvatar();
           return true;
         }
@@ -2374,10 +2371,8 @@
             return false;
           }
           if (!retry && refreshFailedConnection(destination, error)) return true;
-          setConnectionInput(retry?.value || (saved ? new URL(saved.origin).host : ""));
+          clearConnectionCapture();
           showScreen("excel");
-          excelInput.focus();
-          excelInput.select();
           get("excel-check-error").textContent = error.message;
           void loadAvatar();
         }
@@ -2510,9 +2505,9 @@
 
       async function connectFromInput(value, allowRefresh = true) {
         resetExcelCheck();
-        const button = get("check-excel");
-        if (button.disabled) return;
-        button.disabled = true;
+        if (connectionBusy) return;
+        connectionBusy = true;
+        clearConnectionCapture();
         get("excel-check-status").textContent = "接続先を確認しています…";
         try { await pairServerUrl(value); }
         catch (failure) {
@@ -2531,34 +2526,76 @@
             get("login-error").textContent = "ログインの有効期限が切れました。もう一度ログインしてください。";
           } else {
             get("excel-check-error").textContent = failure.message;
-            excelInput.focus();
-            excelInput.select();
           }
         } finally {
           get("excel-check-status").textContent = "";
-          button.disabled = false;
+          connectionBusy = false;
+          showConnectionCapture();
         }
       }
 
-      excelForm.addEventListener("submit", (event) => {
-        event.preventDefault();
-        const address = normalizeConnectionScan(excelInput.value);
-        excelInput.value = address;
-        connectFromInput(address);
-      });
+      function canCaptureConnection() {
+        return !connectionScreen.hidden && !connectionBusy && !document.querySelector("dialog[open]");
+      }
 
-      excelInput.addEventListener("paste", (event) => {
-        const text = event.clipboardData?.getData("text/plain");
-        if (!text || !/[\r\n]/.test(text)) return;
-        event.preventDefault();
-        const address = normalizeConnectionScan(text);
+      function captureConnectionText(value) {
+        const address = normalizeConnectionScan(value);
         if (/[\r\n]/.test(address)) {
+          clearConnectionCapture();
           get("excel-check-error").textContent = "接続先のIPアドレスは1件ずつ入力してください。";
           return;
         }
-        excelInput.value = address;
-        replaceConnectionInput = false;
+        capturedConnection = address;
         resetExcelCheck();
+        showConnectionCapture();
+      }
+
+      function submitCapturedConnection() {
+        if (canCaptureConnection() && capturedConnection) void connectFromInput(capturedConnection);
+      }
+
+      document.addEventListener("keydown", (event) => {
+        if (!canCaptureConnection() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+        if (event.key === "Enter" || event.code === "Enter" || event.code === "NumpadEnter") {
+          if (!capturedConnection) return;
+          event.preventDefault();
+          submitCapturedConnection();
+          return;
+        }
+        if (event.key === "Escape" || event.key === "Backspace") {
+          if (!capturedConnection) return;
+          event.preventDefault();
+          captureConnectionText(event.key === "Backspace" ? capturedConnection.slice(0, -1) : "");
+          return;
+        }
+        let character = halfWidthQr(event.key);
+        if (!/^[!-~]$/.test(character) && (event.isComposing || event.key === "Process" || event.key === "Unidentified")) {
+          const digit = /^(?:Digit|Numpad)([0-9])$/.exec(event.code);
+          character = digit?.[1] || (["Period", "NumpadDecimal"].includes(event.code) ? "." : "");
+        }
+        if (!/^[!-~]$/.test(character) || capturedConnection.length >= 1024) return;
+        event.preventDefault();
+        captureConnectionText(capturedConnection + character);
+      });
+
+      document.addEventListener("paste", (event) => {
+        if (!canCaptureConnection()) return;
+        const text = event.clipboardData?.getData("text/plain");
+        if (!text) return;
+        event.preventDefault();
+        captureConnectionText(text);
+      });
+
+      connectButton.addEventListener("click", submitCapturedConnection);
+      const pasteAddress = get("excel-paste-address");
+      pasteAddress.hidden = !navigator.clipboard?.readText;
+      pasteAddress.addEventListener("click", async () => {
+        try {
+          const value = await navigator.clipboard.readText();
+          if (canCaptureConnection() && value) captureConnectionText(value);
+        } catch {
+          get("excel-check-error").textContent = "接続先を貼り付けられません。QRを読み取るか、キーボードで入力してください。";
+        }
       });
 
       back.addEventListener("click", async () => {
@@ -2576,11 +2613,9 @@
         renderClassroom();
         resetLabelReprint(false);
         resetAssetStatus();
-        setConnectionInput(connectedApiOrigin ? new URL(connectedApiOrigin).host : "");
+        clearConnectionCapture();
         resetExcelCheck();
         showScreen("excel");
-        excelInput.focus();
-        excelInput.select();
       });
 
       const excelBusyDialog = get("excel-busy-dialog");
@@ -8948,7 +8983,7 @@
           resetAssetStatus();
           resetStatusHistory();
           resetLabelReprint(false);
-          excelForm.reset();
+          clearConnectionCapture();
           resetExcelCheck();
           showScreen("login");
           logoutButton.disabled = false;
