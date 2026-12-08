@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="d0230478aab1462537c99202229221985880448b">
+  <meta name="sapp-release" content="69a7988e46c4e85581d078544f1609cf0a15de77">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -486,11 +486,12 @@
 
     <section id="excel-screen" aria-labelledby="excel-title" hidden>
       <h2 id="excel-title" tabindex="-1">接続先を入力</h2>
-      <p>この画面で接続QRを読み取るか、キーボードでIPアドレスを打ち、Enterを押してください。</p>
+      <p>この画面で接続QRを読み取ってください。IPアドレスを入力する場合は、下の［手入力］を選んでください。</p>
       <form id="excel-form">
         <label for="excel-url">接続先のIPアドレス</label>
-        <input id="excel-url" data-qr-input data-scan-enter inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="1024" required>
+        <input id="excel-url" data-qr-input data-scan-enter inputmode="none" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="1024" required>
         <button id="check-excel" type="submit">接続する</button>
+        <div><button id="excel-manual-entry" type="button">手入力</button></div>
       </form>
       <p id="excel-check-status" role="status"></p>
       <p id="excel-check-error" role="alert"></p>
@@ -1893,6 +1894,7 @@
       }
 
       function showScreen(name) {
+        if (name === "excel" && get("excel-screen").hidden) excelInput.inputMode = "none";
         for (const screen of ["login", "excel", "menu"]) {
           get(screen + "-screen").hidden = screen !== name;
         }
@@ -2585,6 +2587,12 @@
           connectButton.disabled = false;
         }
       }
+
+      get("excel-manual-entry").addEventListener("click", () => {
+        excelInput.blur();
+        excelInput.inputMode = "url";
+        excelInput.focus();
+      });
 
       get("excel-form").addEventListener("submit", (event) => {
         event.preventDefault();
