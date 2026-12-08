@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="112a22d4d5093f03e2d59be29844cb6bdb5f6fde">
+  <meta name="sapp-release" content="8f894c7d74ebbd20c1a94e28a4dc9a2465b81977">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -252,8 +252,8 @@
     }
     .item:hover { background: var(--item-hover); }
     .item span { display: block; font-size: .875rem; font-weight: 400; color: var(--muted); }
-    .item[data-label-tasks] { position: relative; }
-    .item[data-label-tasks].has-task-count { padding-inline-end: 3.2rem; }
+    .item:is([data-label-tasks], [data-room-list-tasks]) { position: relative; }
+    .item.has-task-count { padding-inline-end: 3.2rem; }
     .item .task-count {
       position: absolute; inset-block-start: .35rem; inset-inline-end: .4rem;
       display: grid; place-items: center; min-width: 1.35rem; height: 1.35rem;
@@ -1824,7 +1824,11 @@
           }
           if (entry.labelTasks || entry.name === "テプラ") {
             button.dataset.labelTasks = entry.labelTasks || "total";
-            button.dataset.labelTaskName = entry.name;
+          } else if (!current && entry.name === "リスト") {
+            button.dataset.roomListTasks = "";
+          }
+          if (button.hasAttribute("data-label-tasks") || button.hasAttribute("data-room-list-tasks")) {
+            button.dataset.taskName = entry.name;
             const badge = document.createElement("span");
             badge.className = "task-count";
             badge.setAttribute("aria-hidden", "true");
@@ -1842,6 +1846,7 @@
           items.append(item);
         }
         updateLabelTaskBadges();
+        updateRoomListTaskBadge();
         saveWorkspace();
         void refreshLabelTaskCounts(true);
       }
@@ -2399,10 +2404,14 @@
 
       async function showSync() {
         if (!apiToken || !workbookUrl) return;
+        const token = apiToken;
         void refreshLabelTaskCounts();
         const syncSummary = get("sync-summary");
         try {
-          const { totals, recent, worker } = await serverApi("sync");
+          const { totals, recent, worker, roomListTaskCount } = await serverApi("sync");
+          if (token !== apiToken) return;
+          pendingRoomListCount = roomListTaskCount ?? 0;
+          updateRoomListTaskBadge();
           const pending = (totals.pending ?? 0) + (totals.sending ?? 0);
           syncSummary.toggleAttribute("data-header-error", Boolean(totals.review || worker?.state === "stopped"));
           syncSummary.textContent = "反映待ち " + pending + "件" + (totals.review ? " ／ 要確認 " + totals.review + "件" : "");
@@ -3568,18 +3577,27 @@
       }
 
       let labelTaskCounts;
+      let pendingRoomListCount = 0;
       let labelCountRequest;
       let labelCountChecked = 0;
 
+      function updateTaskCountBadge(button, count, description) {
+        const badge = button.querySelector(".task-count");
+        badge.textContent = String(count);
+        badge.hidden = count === 0;
+        button.classList.toggle("has-task-count", count > 0);
+        if (count) button.setAttribute("aria-label", button.dataset.taskName + "、" + description + count + "件");
+        else button.removeAttribute("aria-label");
+      }
+
+      function updateRoomListTaskBadge() {
+        const button = items.querySelector("[data-room-list-tasks]");
+        if (button) updateTaskCountBadge(button, pendingRoomListCount, "未印刷");
+      }
+
       function updateLabelTaskBadges() {
         for (const button of items.querySelectorAll("[data-label-tasks]")) {
-          const count = labelTaskCounts?.[button.dataset.labelTasks] ?? 0;
-          const badge = button.querySelector(".task-count");
-          badge.textContent = String(count);
-          badge.hidden = count === 0;
-          button.classList.toggle("has-task-count", count > 0);
-          if (count) button.setAttribute("aria-label", button.dataset.labelTaskName + "、未完了" + count + "件");
-          else button.removeAttribute("aria-label");
+          updateTaskCountBadge(button, labelTaskCounts?.[button.dataset.labelTasks] ?? 0, "未完了");
         }
       }
 
@@ -4318,7 +4336,10 @@
           }
           roomListSelection = [...roomListRooms.values()].filter(({ id }) => checked.has(id));
           drawRoomListSelection();
-          if (mode === "tasks") get("room-list-complete").hidden = !lists.length;
+          if (mode === "tasks") {
+            pendingRoomListCount = lists.length;
+            get("room-list-complete").hidden = !lists.length;
+          }
           feedback.textContent = mode === "tasks"
             ? (lists.length ? "" : "印刷が必要な施設はありません。")
             : (added ? added + "施設を追加しました。" : "選んだ施設は一覧に追加済みです。");
@@ -4445,8 +4466,11 @@
         ctx.textBaseline = "top";
         ctx.strokeRect(0, 0, 136.5, 198);
         ctx.font = "bold 5px sans-serif";
-        const title = roomListLines(ctx, (room.name || room.id) + "　機器・備品", 105);
-        title.slice(0, 2).forEach((line, index) => ctx.fillText(line, 3, 3 + index * 6, 105));
+        const facilityTitle = room.name || room.id;
+        const equipmentTitle = "機器・備品";
+        const fullTitle = facilityTitle + "　" + equipmentTitle;
+        const title = ctx.measureText(fullTitle).width <= 105 ? [fullTitle] : [facilityTitle, equipmentTitle];
+        title.forEach((line, index) => ctx.fillText(line, 3, 3 + index * 6, 105));
         ctx.font = "3px sans-serif";
         ctx.fillText("施設ID " + room.id, 3, 17, 105);
         ctx.fillText(new Date().toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" }) +
@@ -8697,6 +8721,7 @@
           restorePath = undefined;
           restoreRoom = undefined;
           labelTaskCounts = undefined;
+          pendingRoomListCount = 0;
           labelCountRequest = undefined;
           labelCountChecked = 0;
           connectedApiOrigin = undefined;
