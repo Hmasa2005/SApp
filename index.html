@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="784f8223730a73c07e364e73035747a0e2c6c06e">
+  <meta name="sapp-release" content="bef6fc31b3ad9a72b44ce9311ac7dc05a62babe5">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -293,7 +293,14 @@
       min-height: 2rem; padding: .2rem .45rem; font-size: .875rem; line-height: 1.25;
     }
     #room-list-results .room-checklist-status { font-size: .8rem; }
-    .room-list-print-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; margin-block: .65rem; }
+    #room-list-reference { max-inline-size: 34rem; }
+    .room-list-entry { display: flex; flex-wrap: wrap; align-items: stretch; gap: .65rem; margin-top: .4rem; }
+    .room-list-entry input { flex: 1 1 12rem; width: auto; min-width: 0; min-height: 2.75rem; margin: 0; }
+    #room-list-picker-open { margin-top: .75rem; }
+    :is(#room-list-feedback, #room-list-error, #room-list-count):empty { display: none; }
+    #room-list-count { margin: 1.15rem 0 .45rem; }
+    .room-list-print-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem .85rem;
+      max-inline-size: 34rem; margin-top: 1.25rem; padding-top: .85rem; border-top: 1px solid var(--border); }
     .room-list-print-actions select { width: auto; min-height: 2.75rem; margin: 0; padding: .4rem .65rem; }
     #room-list-preview-canvas { display: block; width: min(100%, 23rem); height: auto; margin-inline: auto;
       background: white; border: 1px solid var(--border); }
@@ -627,8 +634,10 @@
       <section id="room-list-view" hidden aria-label="教室備品リスト">
         <form id="room-list-reference" hidden>
           <label for="room-list-facility">備品リストを出力する教室の施設ID</label>
-          <input id="room-list-facility" data-qr-input autocomplete="off" required>
-          <button type="submit">一覧に追加</button>
+          <div class="room-list-entry">
+            <input id="room-list-facility" data-qr-input autocomplete="off" required>
+            <button type="submit">一覧に追加</button>
+          </div>
         </form>
         <button id="room-list-picker-open" class="secondary" type="button" aria-haspopup="dialog" hidden>施設IDが不明・学舎から選ぶ</button>
         <dialog id="room-list-picker" aria-labelledby="room-list-picker-title">
@@ -4518,6 +4527,25 @@
         A3: { width: 297, height: 420, columns: 2, rows: 2 }
       };
 
+      function drawRoomListCutLines(ctx, { width, height, columns, rows }) {
+        if (columns === 1 && rows === 1) return;
+        ctx.save();
+        ctx.strokeStyle = "#aaa";
+        ctx.lineWidth = .2;
+        ctx.setLineDash([2, 2]);
+        ctx.beginPath();
+        if (columns === 2) {
+          ctx.moveTo(width / 2, 4);
+          ctx.lineTo(width / 2, height - 4);
+        }
+        if (rows === 2) {
+          ctx.moveTo(4, height / 2);
+          ctx.lineTo(width - 4, height / 2);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
       function roomListPrintPages(rooms, paper) {
         const { width, height, columns, rows } = paper;
         const measurement = document.createElement("canvas").getContext("2d");
@@ -4543,6 +4571,7 @@
             drawRoomListPanel(ctx, panel, (slot % columns) * (width / columns));
             ctx.restore();
           });
+          drawRoomListCutLines(ctx, paper);
           const page = document.createElement("div");
           page.className = "tepra-print-label";
           page.append(canvas);
