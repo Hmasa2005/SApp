@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="0df47bdf377d69ac08c7f7bfa84d81eca18f6cbe">
+  <meta name="sapp-release" content="e5841b8ee29c54f0fa4226483666cf0a90cf960d">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -302,6 +302,10 @@
     .room-list-print-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem .85rem;
       max-inline-size: 34rem; margin-top: 1.25rem; padding-top: .85rem; border-top: 1px solid var(--border); }
     .room-list-print-actions select { width: auto; min-height: 2.75rem; margin: 0; padding: .4rem .65rem; }
+    #room-target-list { list-style: none; padding: 0; }
+    #room-target-list li { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--border); }
+    #room-target-list li > span { flex: 1 1 12rem; overflow-wrap: anywhere; }
+    #room-target-list button { min-height: 2rem; padding: .2rem .55rem; font-size: .875rem; }
     #room-list-preview-canvas { display: block; width: min(100%, 23rem); height: auto; margin-inline: auto;
       background: white; border: 1px solid var(--border); }
     #room-list-preview-nav { margin-block: .65rem; }
@@ -718,9 +722,15 @@
           </form>
         </div>
         <form id="room-settings-form" hidden>
-          <label for="room-config-rooms">点検対象の教室</label>
-          <span class="input-hint">1行に「施設ID, 予約データの教室コードまたは教室名」を入力してください。</span>
-          <textarea id="room-config-rooms" spellcheck="false"></textarea>
+          <h3>点検対象の教室</h3>
+          <button id="room-target-picker-open" class="secondary" type="button" aria-haspopup="dialog" disabled>教室を追加</button>
+          <p id="room-target-list-status" role="status"></p>
+          <ul id="room-target-list" aria-label="点検対象の教室"></ul>
+          <details>
+            <summary>施設IDと教室コードを直接編集</summary>
+            <label for="room-config-rooms">点検対象の教室（1行に施設ID, 予約教室コード・名称）</label>
+            <textarea id="room-config-rooms" spellcheck="false"></textarea>
+          </details>
           <details id="room-target-import">
             <summary>Excelで点検対象を一括登録</summary>
             <p>登録済みの施設IDと予約教室コード・名称を入力してください。取り込んだ内容は、［設定を保存］で確定します。</p>
@@ -729,12 +739,27 @@
             <input id="room-target-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled>
             <p id="room-target-feedback" role="status"></p>
           </details>
-          <details><summary>台帳の施設IDを確認</summary><ul id="room-facilities"></ul></details>
           <label for="room-config-shifts">勤務時間帯</label>
           <span class="input-hint">1行に「勤務名, 開始時刻, 終了時刻」を入力してください。例 A勤務, 09:00, 10:40</span>
           <textarea id="room-config-shifts" spellcheck="false" required></textarea>
           <button type="submit">設定を保存</button>
         </form>
+        <dialog id="room-target-picker" aria-labelledby="room-target-picker-title">
+          <h3 id="room-target-picker-title">点検対象の教室</h3>
+          <form id="room-target-picker-form">
+            <label for="room-target-picker-facility">台帳の施設</label>
+            <select id="room-target-picker-facility" required></select>
+            <label for="room-target-picker-code">予約データの教室コード・教室名</label>
+            <input id="room-target-picker-code" list="room-target-reservations" autocomplete="off" required maxlength="200" aria-describedby="room-target-picker-hint">
+            <datalist id="room-target-reservations"></datalist>
+            <p id="room-target-picker-hint" class="input-hint"></p>
+            <p id="room-target-picker-error" role="alert"></p>
+            <div class="actions">
+              <button id="room-target-picker-apply" type="submit">一覧に反映</button>
+              <button id="room-target-picker-cancel" class="secondary" type="button">閉じる</button>
+            </div>
+          </form>
+        </dialog>
         <p id="room-feedback" role="status"></p>
         <p id="room-error" role="alert"></p>
       </div>
@@ -8226,6 +8251,7 @@
       let roomRefresh;
       let roomShifts = [];
       let roomTargetFacilities = {};
+      let roomTargetReservations = {};
       let roomQuery;
       let roomResults = [];
 
@@ -8261,6 +8287,7 @@
         get("room-settings-form").hidden = page !== "settings";
         const saveSettings = get("room-settings-form").querySelector("button[type=submit]");
         saveSettings.disabled = true;
+        get("room-target-picker-open").disabled = true;
         get("room-target-file").disabled = true;
         get("room-target-template").disabled = true;
         get("room-target-import").open = false;
@@ -8270,7 +8297,7 @@
         get("room-phone-message").hidden = !phone;
         get("room-last-upload").textContent = "予約データを確認しています…";
         get("room-zip-warning").hidden = true;
-        roomApi("state", {}).then((state) => {
+        roomApi("state", { includeReservationRooms: page === "settings" }).then((state) => {
           if (generation !== roomGeneration) return;
           updateRoomUpload(state);
           if (page === "search") {
@@ -8289,12 +8316,12 @@
           } else if (page === "settings") {
             saveSettings.disabled = false;
             roomTargetFacilities = state.facilities;
+            roomTargetReservations = state.reservationRooms ?? {};
+            get("room-target-picker-open").disabled = !Object.keys(roomTargetFacilities).length;
             get("room-target-file").disabled = false;
             get("room-target-template").disabled = false;
             writeRoomTargetInputs(Object.entries(state.rooms));
             get("room-config-shifts").value = state.shifts.map(({ name, start, end }) => [name, start, end].join(", ")).join("\n");
-            get("room-facilities").replaceChildren(...Object.entries(state.facilities).map(([id, name]) =>
-              recoveryNode("li", id + " ／ " + name)));
           }
         }).catch((error) => {
           if (generation === roomGeneration) roomError.textContent = error.message;
@@ -8511,7 +8538,103 @@
       function writeRoomTargetInputs(rows) {
         const quote = (value) => /[",]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
         get("room-config-rooms").value = rows.map((row) => row.map(quote).join(", ")).join("\n");
+        renderRoomTargetList(rows);
       }
+
+      const roomTargetPicker = get("room-target-picker");
+      const roomTargetPickerFacility = get("room-target-picker-facility");
+      const roomTargetPickerCode = get("room-target-picker-code");
+
+      function renderRoomTargetList(rows) {
+        const list = get("room-target-list");
+        list.replaceChildren(...rows.map(([id, code]) => {
+          const item = document.createElement("li");
+          const name = roomTargetFacilities[id];
+          const edit = recoveryNode("button", "編集");
+          edit.type = "button";
+          edit.className = "secondary";
+          edit.addEventListener("click", () => openRoomTargetPicker(id));
+          const remove = recoveryNode("button", "一覧から外す");
+          remove.type = "button";
+          remove.className = "secondary";
+          remove.addEventListener("click", () => {
+            try {
+              writeRoomTargetInputs(readRoomTargetInputs().filter(([facility]) => facility !== id));
+              get("room-target-list-status").textContent += " ［設定を保存］で確定します。";
+            } catch (error) {
+              roomError.textContent = error.message;
+            }
+          });
+          item.append(recoveryNode("span", (name ? name + "（" + id + "）" : id) + " ／ " + code), edit, remove);
+          return item;
+        }));
+        get("room-target-list-status").textContent = rows.length ? rows.length + "教室" : "点検対象の教室は登録されていません。";
+        list.hidden = !rows.length;
+      }
+
+      function suggestRoomTargetCode() {
+        const id = roomTargetPickerFacility.value;
+        const existing = readRoomTargetInputs().find(([facility]) => facility === id);
+        const name = roomTargetFacilities[id];
+        const normalize = (value) => value.normalize("NFKC").trim().toUpperCase();
+        const matches = Object.entries(roomTargetReservations).filter(([code, names]) =>
+          id && (normalize(code) === normalize(id) || (name && names.some((label) => normalize(label) === normalize(name)))));
+        roomTargetPickerCode.value = existing?.[1] ?? (matches.length === 1 ? matches[0][0] : "");
+      }
+
+      function openRoomTargetPicker(id = "") {
+        try {
+          readRoomTargetInputs();
+        } catch (error) {
+          roomError.textContent = error.message;
+          return;
+        }
+        const facilities = Object.entries(roomTargetFacilities);
+        roomTargetPickerFacility.replaceChildren(new Option("施設を選択", ""), ...facilities.map(([key, name]) => new Option(key + " ／ " + name, key)));
+        const reservations = Object.entries(roomTargetReservations);
+        const options = new Map();
+        for (const [code, names] of reservations) {
+          options.set(code, names.join("、"));
+          for (const name of names) if (!options.has(name)) options.set(name, code);
+        }
+        get("room-target-reservations").replaceChildren(...[...options].map(([value, label]) => new Option(label || value, value)));
+        get("room-target-picker-hint").textContent = reservations.length
+          ? "候補から選ぶか、教室コード・名称を入力してください。"
+          : "予約ZIPが未登録です。教室コード・名称を直接入力するか、先に予約ZIPを登録してください。";
+        roomTargetPickerFacility.value = id;
+        get("room-target-picker-error").textContent = "";
+        suggestRoomTargetCode();
+        openTaskDialog(roomTargetPicker);
+        (id ? roomTargetPickerCode : roomTargetPickerFacility).focus();
+      }
+
+      get("room-target-picker-open").addEventListener("click", () => openRoomTargetPicker());
+      get("room-target-picker-cancel").addEventListener("click", () => roomTargetPicker.close());
+      roomTargetPickerFacility.addEventListener("change", suggestRoomTargetCode);
+      get("room-target-picker-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const id = roomTargetPickerFacility.value;
+        const code = roomTargetPickerCode.value.trim();
+        const error = get("room-target-picker-error");
+        error.textContent = "";
+        try {
+          const rows = readRoomTargetInputs();
+          if (!id || !code) throw new Error("施設と予約データの教室コード・名称を指定してください。");
+          const other = rows.filter(([facility]) => facility !== id);
+          mergeRoomTargets(other, [{ line: rows.length + 1, facilityId: id, roomCode: code }], roomTargetFacilities);
+          const updated = new Map(rows);
+          updated.set(id, code);
+          writeRoomTargetInputs([...updated]);
+          get("room-target-list-status").textContent += " ［設定を保存］で確定します。";
+          roomTargetPicker.close();
+        } catch (failure) {
+          error.textContent = failure.message;
+        }
+      });
+      get("room-config-rooms").addEventListener("change", () => {
+        try { renderRoomTargetList(readRoomTargetInputs()); }
+        catch (error) { roomError.textContent = error.message; }
+      });
 
       function mergeRoomTargets(current, rows, facilities) {
         const result = new Map(current);
