@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="97c35713e3dd4e7ca67edca7c70a2a7a4661c164">
+  <meta name="sapp-release" content="784f8223730a73c07e364e73035747a0e2c6c06e">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -293,6 +293,8 @@
       min-height: 2rem; padding: .2rem .45rem; font-size: .875rem; line-height: 1.25;
     }
     #room-list-results .room-checklist-status { font-size: .8rem; }
+    .room-list-print-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; margin-block: .65rem; }
+    .room-list-print-actions select { width: auto; min-height: 2.75rem; margin: 0; padding: .4rem .65rem; }
     #room-list-preview-canvas { display: block; width: min(100%, 23rem); height: auto; margin-inline: auto;
       background: white; border: 1px solid var(--border); }
     #room-list-preview-nav { margin-block: .65rem; }
@@ -381,7 +383,7 @@
         break-inside: avoid;
       }
       .tepra-print-label + .tepra-print-label { break-before: page; }
-      .tepra-print-label > svg { display: block; max-height: 100%; max-width: 100%; }
+      .tepra-print-label > :is(svg, canvas) { display: block; max-height: 100%; max-width: 100%; }
     }
     dialog input[type="checkbox"] { width: 1.1rem; min-height: 0; height: 1.1rem; margin: 0 .35rem 0 0; vertical-align: middle; }
     #cancel-move { margin-top: 1rem; }
@@ -646,8 +648,18 @@
         <p id="room-list-error" role="alert"></p>
         <p id="room-list-count" role="status"></p>
         <ul id="room-list-results" aria-label="追加した施設"></ul>
-        <button id="room-list-export" type="button" disabled>印刷用PDFを保存</button>
-        <button id="room-list-complete" type="button" hidden disabled>印刷済みにする</button>
+        <div class="room-list-print-actions">
+          <div>
+            <label for="room-list-paper">用紙サイズ</label>
+            <select id="room-list-paper">
+              <option value="A5">A5・1施設</option>
+              <option value="A4" selected>A4横・2施設</option>
+              <option value="A3">A3縦・4施設</option>
+            </select>
+          </div>
+          <button id="room-list-print" type="button" disabled>印刷</button>
+          <button id="room-list-complete" type="button" hidden disabled>印刷済みにする</button>
+        </div>
         <dialog id="room-list-preview" aria-labelledby="room-list-preview-title">
           <h3 id="room-list-preview-title"></h3>
           <canvas id="room-list-preview-canvas" width="891" height="1260" role="img" aria-label="印刷用の教室備品リスト"></canvas>
@@ -4243,7 +4255,7 @@
           const select = document.createElement("input");
           select.type = "checkbox";
           select.checked = selected.has(room.id);
-          select.setAttribute("aria-label", room.name + "（" + room.id + "）をPDF出力対象にする");
+          select.setAttribute("aria-label", room.name + "（" + room.id + "）を印刷対象にする");
           const preview = document.createElement("button");
           preview.type = "button";
           preview.className = "room-checklist-detail";
@@ -4259,9 +4271,9 @@
         const update = () => {
           for (const { item, select } of controls) item.classList.toggle("checked", select.checked);
           roomListSelection = controls.filter(({ select }) => select.checked).map(({ room }) => room);
-          get("room-list-export").disabled = !roomListSelection.length;
+          get("room-list-print").disabled = !roomListSelection.length;
           get("room-list-complete").disabled = true;
-          get("room-list-count").textContent = controls.length ? controls.length + "施設 ／ PDF出力対象 " + roomListSelection.length + "施設" : "";
+          get("room-list-count").textContent = controls.length ? controls.length + "施設 ／ 印刷対象 " + roomListSelection.length + "施設" : "";
         };
         for (const { select } of controls) select.addEventListener("change", update);
         get("room-list-results").replaceChildren(...controls.map(({ item }) => item));
@@ -4500,68 +4512,57 @@
         drawRoomListPreview();
       });
 
-      function classroomListPdf(rooms) {
-        const canvas = document.createElement("canvas");
-        canvas.width = 2970;
-        canvas.height = 2100;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) throw new Error("この端末ではPDFを作成できません。");
-        ctx.scale(10, 10);
-        const panels = rooms.flatMap((room) => roomListPanels(ctx, room));
-        const encoder = new TextEncoder();
-        const parts = [];
-        const offsets = [0];
-        let position = 0;
-        function push(value) {
-          const bytes = typeof value === "string" ? encoder.encode(value) : value;
-          parts.push(bytes);
-          position += bytes.length;
-        }
-        function object(id, ...content) {
-          offsets[id] = position;
-          push(id + " 0 obj\n");
-          content.forEach(push);
-          push("\nendobj\n");
-        }
-        const sheetCount = Math.ceil(panels.length / 2);
-        push("%PDF-1.4\n");
-        object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-        const kids = Array.from({ length: sheetCount }, (_, index) => (3 + index * 3) + " 0 R").join(" ");
-        object(2, "<< /Type /Pages /Count " + sheetCount + " /Kids [" + kids + "] >>");
-        for (let index = 0; index < sheetCount; index++) {
+      const roomListPapers = {
+        A5: { width: 148, height: 210, columns: 1, rows: 1 },
+        A4: { width: 297, height: 210, columns: 2, rows: 1 },
+        A3: { width: 297, height: 420, columns: 2, rows: 2 }
+      };
+
+      function roomListPrintPages(rooms, paper) {
+        const { width, height, columns, rows } = paper;
+        const measurement = document.createElement("canvas").getContext("2d");
+        if (!measurement) throw new Error("この端末では備品リストを印刷できません。");
+        const panels = rooms.flatMap((room) => roomListPanels(measurement, room));
+        const perPage = columns * rows;
+        const pixelsPerMm = 8;
+        const pages = [];
+        for (let index = 0; index < panels.length; index += perPage) {
+          const canvas = document.createElement("canvas");
+          canvas.width = width * pixelsPerMm;
+          canvas.height = height * pixelsPerMm;
+          canvas.style.width = width + "mm";
+          canvas.style.height = height + "mm";
+          const ctx = canvas.getContext("2d");
+          if (!ctx) throw new Error("この端末では備品リストを印刷できません。");
+          ctx.scale(pixelsPerMm, pixelsPerMm);
           ctx.fillStyle = "#fff";
-          ctx.fillRect(0, 0, 297, 210);
-          drawRoomListPanel(ctx, panels[index * 2], 0);
-          if (panels[index * 2 + 1]) drawRoomListPanel(ctx, panels[index * 2 + 1], 148.5);
-          const jpeg = Uint8Array.from(atob(canvas.toDataURL("image/jpeg", .96).split(",")[1]), (byte) => byte.charCodeAt(0));
-          const id = 3 + index * 3;
-          const drawing = "q 841.89 0 0 595.28 0 0 cm /Sheet Do Q\n";
-          object(id, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /XObject << /Sheet " +
-            (id + 1) + " 0 R >> >> /Contents " + (id + 2) + " 0 R >>");
-          object(id + 1, "<< /Type /XObject /Subtype /Image /Width 2970 /Height 2100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " +
-            jpeg.length + " >>\nstream\n", jpeg, "\nendstream");
-          object(id + 2, "<< /Length " + drawing.length + " >>\nstream\n" + drawing + "endstream");
+          ctx.fillRect(0, 0, width, height);
+          panels.slice(index, index + perPage).forEach((panel, slot) => {
+            ctx.save();
+            ctx.translate(0, Math.floor(slot / columns) * 210);
+            drawRoomListPanel(ctx, panel, (slot % columns) * (width / columns));
+            ctx.restore();
+          });
+          const page = document.createElement("div");
+          page.className = "tepra-print-label";
+          page.append(canvas);
+          pages.push(page);
         }
-        const xref = position;
-        push("xref\n0 " + offsets.length + "\n0000000000 65535 f \n");
-        for (const offset of offsets.slice(1)) push(String(offset).padStart(10, "0") + " 00000 n \n");
-        push("trailer\n<< /Size " + offsets.length + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n");
-        return new Blob(parts, { type: "application/pdf" });
+        return pages;
       }
 
-      get("room-list-export").addEventListener("click", () => {
-        if (!roomListSelection.length) return;
+      get("room-list-print").addEventListener("click", () => {
+        if (!roomListSelection.length || document.body.classList.contains("tepra-printing")) return;
         const error = get("room-list-error");
         error.textContent = "";
         try {
-          const url = URL.createObjectURL(classroomListPdf(roomListSelection));
-          const link = document.createElement("a");
-          link.href = url;
-          link.download = (roomListSelection.length === 1 ? roomListSelection[0].id : "教室備品リスト") + ".pdf";
-          link.click();
-          setTimeout(() => URL.revokeObjectURL(url), 30000);
+          const paper = roomListPapers[get("room-list-paper").value];
+          setLabelPrintPages(roomListPrintPages(roomListSelection, paper), paper.width, paper.height);
+          document.body.classList.add("tepra-printing");
+          window.print();
           get("room-list-complete").disabled = false;
         } catch (failure) {
+          clearLabelPrint();
           error.textContent = failure.message;
         }
       });
