@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="43d8425ab97067ef5c84de814ca9c968087d782a">
+  <meta name="sapp-release" content="112a22d4d5093f03e2d59be29844cb6bdb5f6fde">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -1381,12 +1381,6 @@
       // 下の階層を持つ項目は { name: "項目名", children: [...] }、
       // 業務の入口は { name: "項目名" } として登録します。
       const menu = [
-        { name: "リスト", children: [
-          { name: "教室備品リスト", children: [
-            { name: "リスト参照", roomList: "reference" },
-            { name: "タスク", roomList: "tasks" }
-          ] }
-        ] },
         { name: "システム問題解決", recovery: true },
         {
           name: "教室点検", classroom: "overview",
@@ -1474,6 +1468,12 @@
             { name: "再印刷", labelReprint: true }
           ]
         },
+        { name: "リスト", children: [
+          { name: "教室備品リスト", children: [
+            { name: "リスト参照", roomList: "reference" },
+            { name: "タスク", roomList: "tasks" }
+          ] }
+        ] },
         {
           name: "管理",
           children: [
