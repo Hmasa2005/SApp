@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="2111fa359428c142dffb8f5afd39b327f8352eb4">
+  <meta name="sapp-release" content="fc3cf65718f6f42973e991799a4a1bdf7dcf33f6">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -1292,22 +1292,26 @@
 
       const composingQrInputs = new WeakSet();
       const qrEnterPending = new WeakSet();
+      const qrUpdateTimers = new WeakMap();
       const qrInputSelector = "input[data-qr-input]";
 
-      function finishQrEnter(input) {
-        if (!qrEnterPending.has(input) || composingQrInputs.has(input)) return;
-        qrEnterPending.delete(input);
-        normalizeQrInput(input);
-        if (document.activeElement === input && /^[!-~]+$/.test(input.value.trim())) input.form?.requestSubmit();
+      function scheduleQrUpdate(input) {
+        clearTimeout(qrUpdateTimers.get(input));
+        // Allow the IME to finish writing the committed text before changing the field.
+        qrUpdateTimers.set(input, setTimeout(() => {
+          qrUpdateTimers.delete(input);
+          if (composingQrInputs.has(input)) return;
+          normalizeQrInput(input);
+          if (!qrEnterPending.delete(input)) return;
+          if (document.activeElement === input && /^[!-~]+$/.test(input.value.trim())) input.form?.requestSubmit();
+        }, 30));
       }
 
       document.addEventListener("compositionstart", (event) => {
         if (event.target.matches?.(qrInputSelector)) composingQrInputs.add(event.target);
       });
       document.addEventListener("input", (event) => {
-        if (!event.isComposing && event.target.matches?.(qrInputSelector) && !composingQrInputs.has(event.target)) {
-          normalizeQrInput(event.target);
-        }
+        if (!event.isComposing && event.target.matches?.(qrInputSelector)) scheduleQrUpdate(event.target);
       });
       document.addEventListener("keydown", (event) => {
         const input = event.target;
@@ -1315,17 +1319,18 @@
             !input.matches?.("input[data-scan-enter]")) return;
         if (!event.isComposing && event.keyCode !== 229 && !composingQrInputs.has(input)) return;
         qrEnterPending.add(input);
-        setTimeout(() => finishQrEnter(input), 0);
+        scheduleQrUpdate(input);
       });
       document.addEventListener("compositionend", (event) => {
         const input = event.target;
         if (!input.matches?.(qrInputSelector)) return;
         composingQrInputs.delete(input);
-        normalizeQrInput(input);
-        setTimeout(() => finishQrEnter(input), 0);
+        scheduleQrUpdate(input);
       });
       document.addEventListener("submit", (event) => {
         for (const input of event.target.querySelectorAll(qrInputSelector)) {
+          clearTimeout(qrUpdateTimers.get(input));
+          qrUpdateTimers.delete(input);
           qrEnterPending.delete(input);
           normalizeQrInput(input);
         }
