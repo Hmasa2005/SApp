@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="378a5c2af48459a5694a604507d7a9b3592bbd9c">
+  <meta name="sapp-release" content="2111fa359428c142dffb8f5afd39b327f8352eb4">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -489,7 +489,7 @@
       <p>接続先のIPアドレスを入力するか、接続QRを読み取り、Enterを押してください。</p>
       <form id="excel-form">
         <label for="excel-url">接続先のIPアドレス</label>
-        <input id="excel-url" data-qr-input autocorrect="off" type="text" placeholder="127.0.0.1" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        <input id="excel-url" data-qr-input data-scan-enter inputmode="url" autocorrect="off" type="text" placeholder="127.0.0.1" autocomplete="off" autocapitalize="none" spellcheck="false" required>
         <button id="check-excel" type="submit">接続する</button>
       </form>
       <p id="excel-check-status" role="status"></p>
@@ -538,7 +538,7 @@
       <form id="label-reprint-form" hidden>
         <label for="label-reprint-id">再印刷する備品の備品ID</label>
         <span id="label-reprint-hint" class="input-hint">備品のQRコードを読み取るか、備品IDを入力してください。</span>
-        <input id="label-reprint-id" data-qr-input aria-describedby="label-reprint-hint" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+        <input id="label-reprint-id" data-qr-input data-scan-enter aria-describedby="label-reprint-hint" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
         <button id="label-reprint-submit" type="submit">ラベルを確認</button>
         <p id="label-reprint-status" role="status"></p>
         <p id="label-reprint-error" role="alert"></p>
@@ -614,7 +614,7 @@
         <form id="asset-status-form">
           <label for="status-asset-id">確認したい備品の備品ID</label>
           <span id="status-asset-hint" class="input-hint">備品に貼られたQRコードを読み取るか、ラベルに印字された備品IDを入力してください。</span>
-          <input id="status-asset-id" data-qr-input autocorrect="off" aria-describedby="status-asset-hint" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+          <input id="status-asset-id" data-qr-input data-scan-enter autocorrect="off" aria-describedby="status-asset-hint" autocomplete="off" autocapitalize="off" spellcheck="false" required>
           <button id="asset-status-submit" type="submit">備品を確認</button>
           <button id="asset-status-unknown" class="secondary" type="button">備品IDが不明</button>
         </form>
@@ -639,7 +639,7 @@
         <form id="room-list-reference" hidden>
           <label for="room-list-facility">備品リストを出力する教室の施設ID</label>
           <div class="room-list-entry">
-            <input id="room-list-facility" data-qr-input autocomplete="off" required>
+            <input id="room-list-facility" data-qr-input data-scan-enter autocomplete="off" required>
             <button type="submit">一覧に追加</button>
           </div>
         </form>
@@ -769,7 +769,7 @@
         <form id="inspection-form">
           <label for="scan-id" id="scan-label">点検する施設の施設ID</label>
           <span id="scan-hint" class="input-hint"></span>
-          <input id="scan-id" data-qr-input autocorrect="off" aria-describedby="scan-hint" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+          <input id="scan-id" data-qr-input data-scan-enter autocorrect="off" aria-describedby="scan-hint" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required>
           <button type="submit">確定</button>
         </form>
         <div class="actions">
@@ -863,13 +863,13 @@
                 <select id="facility-registration-campus" required></select>
                 <div id="facility-registration-campus-new" hidden>
                   <label for="facility-registration-campus-id">新しい学舎ID</label>
-                  <input id="facility-registration-campus-id" maxlength="100" autocomplete="off">
+                  <input id="facility-registration-campus-id" data-qr-input autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="100" autocomplete="off">
                   <label for="facility-registration-campus-name">新しい学舎名称</label>
                   <input id="facility-registration-campus-name" maxlength="100">
                 </div>
               </div>
               <div><label for="facility-registration-name">施設名</label><input id="facility-registration-name" required maxlength="100"></div>
-              <div><label for="facility-registration-id">施設ID</label><input id="facility-registration-id" required maxlength="100" autocomplete="off"></div>
+              <div><label for="facility-registration-id">施設ID</label><input id="facility-registration-id" data-qr-input autocapitalize="none" autocorrect="off" spellcheck="false" required maxlength="100" autocomplete="off"></div>
             </div>
           </fieldset>
           <button id="facility-registration-save" type="submit">登録</button>
@@ -1096,7 +1096,7 @@
       <p id="inspection-confirm-target"></p>
       <form id="inspection-confirm-form" method="dialog">
         <label for="inspection-confirm-id">詳細状況を記録する備品のQRコードを、もう一度読み取ってください</label>
-        <input id="inspection-confirm-id" data-qr-input autocorrect="off" required autocomplete="off" autocapitalize="off" spellcheck="false" autofocus>
+        <input id="inspection-confirm-id" data-qr-input data-scan-enter autocorrect="off" required autocomplete="off" autocapitalize="off" spellcheck="false" autofocus>
         <button type="submit" value="confirm">詳細状況を保存</button>
         <button id="inspection-confirm-cancel" class="secondary" type="button">キャンセル</button>
       </form>
@@ -1156,7 +1156,7 @@
       <form id="move-location-form" method="dialog" hidden>
         <label for="move-facility-id" id="move-facility-label">備品の移動先となる施設の施設ID</label>
         <span id="move-facility-hint" class="input-hint"></span>
-        <input id="move-facility-id" data-qr-input autocorrect="off" aria-describedby="move-facility-hint" required autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input id="move-facility-id" data-qr-input data-scan-enter autocorrect="off" aria-describedby="move-facility-hint" required autocomplete="off" autocapitalize="off" spellcheck="false">
         <p id="move-error" role="alert"></p>
         <button type="submit" value="location">確定</button>
         <button id="unknown-move-facility" class="secondary" type="button">施設IDが不明</button>
@@ -1282,9 +1282,7 @@
           .replaceAll("　", " ");
       }
 
-      function normalizeQrField(event) {
-        const input = event.target;
-        if (event.isComposing || !input.matches?.("input[data-qr-input]")) return;
+      function normalizeQrInput(input) {
         const normalized = halfWidthQr(input.value);
         if (normalized === input.value) return;
         const { selectionStart, selectionEnd } = input;
@@ -1292,8 +1290,46 @@
         if (selectionStart !== null) input.setSelectionRange(selectionStart, selectionEnd);
       }
 
-      document.addEventListener("input", normalizeQrField);
-      document.addEventListener("compositionend", normalizeQrField);
+      const composingQrInputs = new WeakSet();
+      const qrEnterPending = new WeakSet();
+      const qrInputSelector = "input[data-qr-input]";
+
+      function finishQrEnter(input) {
+        if (!qrEnterPending.has(input) || composingQrInputs.has(input)) return;
+        qrEnterPending.delete(input);
+        normalizeQrInput(input);
+        if (document.activeElement === input && /^[!-~]+$/.test(input.value.trim())) input.form?.requestSubmit();
+      }
+
+      document.addEventListener("compositionstart", (event) => {
+        if (event.target.matches?.(qrInputSelector)) composingQrInputs.add(event.target);
+      });
+      document.addEventListener("input", (event) => {
+        if (!event.isComposing && event.target.matches?.(qrInputSelector) && !composingQrInputs.has(event.target)) {
+          normalizeQrInput(event.target);
+        }
+      });
+      document.addEventListener("keydown", (event) => {
+        const input = event.target;
+        if ((event.key !== "Enter" && event.code !== "Enter" && event.code !== "NumpadEnter") ||
+            !input.matches?.("input[data-scan-enter]")) return;
+        if (!event.isComposing && event.keyCode !== 229 && !composingQrInputs.has(input)) return;
+        qrEnterPending.add(input);
+        setTimeout(() => finishQrEnter(input), 0);
+      });
+      document.addEventListener("compositionend", (event) => {
+        const input = event.target;
+        if (!input.matches?.(qrInputSelector)) return;
+        composingQrInputs.delete(input);
+        normalizeQrInput(input);
+        setTimeout(() => finishQrEnter(input), 0);
+      });
+      document.addEventListener("submit", (event) => {
+        for (const input of event.target.querySelectorAll(qrInputSelector)) {
+          qrEnterPending.delete(input);
+          normalizeQrInput(input);
+        }
+      }, true);
 
       const soundFiles = {
         tap: "tap.mp3",
