@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="add91f1a1982608fe89f9de537abf8bc65ef8d4f">
+  <meta name="sapp-release" content="97c35713e3dd4e7ca67edca7c70a2a7a4661c164">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -628,8 +628,9 @@
           <input id="room-list-facility" data-qr-input autocomplete="off" required>
           <button type="submit">一覧に追加</button>
         </form>
-        <details id="room-list-picker" hidden>
-          <summary>施設IDが不明・学舎から選ぶ</summary>
+        <button id="room-list-picker-open" class="secondary" type="button" aria-haspopup="dialog" hidden>施設IDが不明・学舎から選ぶ</button>
+        <dialog id="room-list-picker" aria-labelledby="room-list-picker-title">
+          <h3 id="room-list-picker-title">施設IDが不明・学舎から選ぶ</h3>
           <div class="form-grid">
             <div><label for="room-list-campus">学舎</label><select id="room-list-campus" disabled></select></div>
             <div><label for="room-list-room">施設ID・施設名</label><select id="room-list-room" disabled></select></div>
@@ -638,7 +639,9 @@
             <button id="room-list-add-room" type="button" disabled>選んだ施設を追加</button>
             <button id="room-list-add-campus" class="secondary" type="button" disabled>学舎内の施設をすべて追加</button>
           </div>
-        </details>
+          <p id="room-list-picker-feedback" role="status"></p>
+          <form method="dialog"><button class="secondary">閉じる</button></form>
+        </dialog>
         <p id="room-list-feedback" role="status"></p>
         <p id="room-list-error" role="alert"></p>
         <p id="room-list-count" role="status"></p>
@@ -4218,8 +4221,9 @@
         roomListInputQueue = Promise.resolve();
         roomListCatalog = undefined;
         loadingRoomListCatalog = false;
-        roomListPicker.open = false;
-        roomListPicker.hidden = mode !== "reference";
+        if (roomListPicker.open) roomListPicker.close();
+        get("room-list-picker-open").hidden = mode !== "reference";
+        get("room-list-picker-feedback").textContent = "";
         roomListCampus.replaceChildren(new Option("学舎を選択", ""));
         updateRoomListFacilities();
         roomListFacility.value = "";
@@ -4307,8 +4311,11 @@
         roomListAddCampus.disabled = !rooms.length;
       }
 
-      roomListPicker.addEventListener("toggle", async () => {
-        if (!roomListPicker.open || roomListCatalog || loadingRoomListCatalog) return;
+      get("room-list-picker-open").addEventListener("click", async () => {
+        openTaskDialog(roomListPicker);
+        if (roomListCatalog || loadingRoomListCatalog) return;
+        const feedback = get("room-list-picker-feedback");
+        feedback.textContent = "施設を読み込んでいます…";
         loadingRoomListCatalog = true;
         const generation = roomListGeneration;
         try {
@@ -4318,8 +4325,10 @@
           const campuses = new Map(facilities.filter(({ campusId }) => campusId).map(({ campusId, campus }) => [campusId, campus]));
           roomListCampus.replaceChildren(new Option("学舎を選択", ""), ...[...campuses].map(([id, name]) => new Option(name, id)));
           updateRoomListFacilities();
+          feedback.textContent = campuses.size ? "" : "選択できる学舎が登録されていません。";
+          if (campuses.size && roomListPicker.open) roomListCampus.focus();
         } catch (error) {
-          if (generation === roomListGeneration) get("room-list-error").textContent = error.message;
+          if (generation === roomListGeneration) feedback.textContent = error.message;
         } finally {
           if (generation === roomListGeneration) loadingRoomListCatalog = false;
         }
@@ -4327,8 +4336,14 @@
 
       roomListCampus.addEventListener("change", updateRoomListFacilities);
       roomListRoom.addEventListener("change", () => { roomListAddRoom.disabled = !roomListRoom.value; });
-      roomListAddRoom.addEventListener("click", () => addRoomList("reference", { id: roomListRoom.value }));
-      roomListAddCampus.addEventListener("click", () => addRoomList("campus", { campusId: roomListCampus.value }));
+      roomListAddRoom.addEventListener("click", () => {
+        roomListPicker.close();
+        addRoomList("reference", { id: roomListRoom.value });
+      });
+      roomListAddCampus.addEventListener("click", () => {
+        roomListPicker.close();
+        addRoomList("campus", { campusId: roomListCampus.value });
+      });
 
       get("room-list-reference").addEventListener("submit", (event) => {
         event.preventDefault();
