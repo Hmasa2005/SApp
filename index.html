@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="da0b6082185641c07610f2112fa4e17b15a19405">
+  <meta name="sapp-release" content="378a5c2af48459a5694a604507d7a9b3592bbd9c">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -4529,7 +4529,9 @@
             });
             ctx.font = "bold 3.7px sans-serif";
             ctx.textAlign = "center";
-            ctx.fillText(entry.count, x + 61.125, y + roomListRowInset);
+            ctx.textBaseline = "middle";
+            ctx.fillText(entry.count, x + 61.125, y + entry.height / 2);
+            ctx.textBaseline = "top";
             y += entry.height;
           }
           if (y < 189) row(189 - y);
