@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="8f894c7d74ebbd20c1a94e28a4dc9a2465b81977">
+  <meta name="sapp-release" content="0df47bdf377d69ac08c7f7bfa84d81eca18f6cbe">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -1506,7 +1506,7 @@
         "リスト参照": [
           "施設IDを入力してEnterを押すか、施設のQRコードを読み取ると、施設が一覧に追加されます。続けて複数の施設を追加できます。",
           "施設IDが分からない場合は［施設IDが不明・学舎から選ぶ］を開きます。選んだ施設だけを追加することも、学舎内の施設を一括追加することもできます。",
-          "施設の行を押すと、その施設に本設置されている備品の印刷プレビューを確認できます。左側のチェックボックスで印刷対象を選びます。",
+          "施設の行を押すと、印刷プレビューを確認できます。備品管理場所は「保管中」、それ以外の施設は「本設置」の備品を表示します。左側のチェックボックスで印刷対象を選びます。",
           "用紙サイズを選んで［印刷］を押します。1枚にA5縦は1施設、A4横は2施設、A3縦は4施設分を配置します。収まりきらない場合は次の用紙に続きます。"
         ],
         "タスク": [
@@ -4509,7 +4509,7 @@
         ctx.textAlign = "left";
         ctx.font = "bold 3.2px sans-serif";
         ctx.fillText("※使用後は、所定の位置に戻してください。", 2, 192);
-        if (!room.assets.length) ctx.fillText("本設置の備品はありません。", 2, 42);
+        if (!room.assets.length) ctx.fillText((room.assetStatus || "本設置") + "の備品はありません。", 2, 42);
         ctx.restore();
       }
 
