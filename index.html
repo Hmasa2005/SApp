@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="fc3cf65718f6f42973e991799a4a1bdf7dcf33f6">
+  <meta name="sapp-release" content="ae7ea07c670e004939eb69141126ab9f32ea014f">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -2223,13 +2223,30 @@
         }
       }
 
-      function parseConnectionInput(value, configured) {
-        const text = value.trim();
-        const ip = text.match(/^((?:[0-9]{1,3}\.){3}[0-9]{1,3})(?::([0-9]{1,5}))?$/);
-        if (!ip) return new URL(text);
+      const connectionIpPattern = /^((?:[0-9]{1,3}\.){3}[0-9]{1,3})(?::([0-9]{1,5}))?$/;
+
+      function isValidConnectionIp(ip) {
         const parts = ip[1].split(".");
-        if (parts.some((part) => Number(part) > 255 || (part.length > 1 && part.startsWith("0"))) ||
-            (ip[2] && (Number(ip[2]) < 1 || Number(ip[2]) > 65535))) {
+        return parts.every((part) => Number(part) <= 255 && (part.length === 1 || !part.startsWith("0"))) &&
+          (!ip[2] || (Number(ip[2]) >= 1 && Number(ip[2]) <= 65535));
+      }
+
+      function normalizeConnectionScan(value) {
+        const text = halfWidthQr(value).trim();
+        const lines = text.split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
+        const half = text.slice(0, text.length / 2);
+        const candidate = lines.length > 1 && lines.every((line) => line === lines[0])
+          ? lines[0] : text === half + half ? half : "";
+        const ip = connectionIpPattern.exec(candidate);
+        return ip && isValidConnectionIp(ip) ? candidate : text;
+      }
+
+      function parseConnectionInput(value, configured) {
+        const text = normalizeConnectionScan(value);
+        if (/[\r\n]/.test(text)) throw new Error("接続先のIPアドレスは1件ずつ入力してください。");
+        const ip = connectionIpPattern.exec(text);
+        if (!ip) return new URL(text);
+        if (!isValidConnectionIp(ip)) {
           throw new Error("正しいIPアドレスを入力してください。");
         }
         const endpoint = new URL(configured);
@@ -2525,7 +2542,23 @@
 
       excelForm.addEventListener("submit", (event) => {
         event.preventDefault();
-        connectFromInput(halfWidthQr(excelInput.value));
+        const address = normalizeConnectionScan(excelInput.value);
+        excelInput.value = address;
+        connectFromInput(address);
+      });
+
+      excelInput.addEventListener("paste", (event) => {
+        const text = event.clipboardData?.getData("text/plain");
+        if (!text || !/[\r\n]/.test(text)) return;
+        event.preventDefault();
+        const address = normalizeConnectionScan(text);
+        if (/[\r\n]/.test(address)) {
+          get("excel-check-error").textContent = "接続先のIPアドレスは1件ずつ入力してください。";
+          return;
+        }
+        excelInput.value = address;
+        replaceConnectionInput = false;
+        resetExcelCheck();
       });
 
       back.addEventListener("click", async () => {
