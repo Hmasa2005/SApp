@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="e5841b8ee29c54f0fa4226483666cf0a90cf960d">
+  <meta name="sapp-release" content="eef602ad6859535dcb131ab4b1d201643bf1318a">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -733,7 +733,7 @@
           </details>
           <details id="room-target-import">
             <summary>Excelで点検対象を一括登録</summary>
-            <p>登録済みの施設IDと予約教室コード・名称を入力してください。取り込んだ内容は、［設定を保存］で確定します。</p>
+            <p>テンプレートを開き、登録したい施設の「登録」列に○または1を入力してください。予約教室コード・名称を確認してアップロードすると、印を付けた施設が登録されます。</p>
             <button id="room-target-template" class="secondary" type="button" disabled>Excelテンプレートをダウンロード</button>
             <label for="room-target-file">記入済みのExcelファイル</label>
             <input id="room-target-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled>
@@ -6195,7 +6195,7 @@
         }
       }
 
-      async function readRegistrationFile(file, route) {
+      async function readRegistrationFile(file, route, includeMetadata = false) {
         if (!/\.xlsx$/i.test(file.name) || file.size > 700000) throw new Error("700 KB以内のテンプレート（.xlsx）を選択してください。");
         const content = await new Promise((resolve, reject) => {
           const reader = new FileReader();
@@ -6203,7 +6203,8 @@
           reader.onerror = () => reject(new Error("ファイルを読み込めませんでした。"));
           reader.readAsDataURL(file);
         });
-        return (await serverApi(route + "/parse", { file: content })).rows;
+        const result = await serverApi(route + "/parse", { file: content });
+        return includeMetadata ? result : result.rows;
       }
 
       get("bulk-registration-template").addEventListener("click", (event) =>
@@ -8674,10 +8675,18 @@
         roomError.textContent = "";
         feedback.textContent = "Excelを確認しています…";
         try {
-          const rows = await readRegistrationFile(file, "room-target-import");
+          const { rows, marked } = await readRegistrationFile(file, "room-target-import", true);
           if (generation !== roomGeneration) return;
           const current = readRoomTargetInputs();
           const updated = mergeRoomTargets(current, rows, roomTargetFacilities);
+          if (marked) {
+            const result = await roomApi("import-targets", { rows });
+            if (generation !== roomGeneration) return;
+            for (const { facilityId } of rows) updated.set(facilityId, result.rooms[facilityId]);
+            writeRoomTargetInputs([...updated]);
+            feedback.textContent = "印を付けた " + rows.length + "施設を確認し、" + result.added + "施設を登録しました。";
+            return;
+          }
           writeRoomTargetInputs([...updated]);
           feedback.textContent = rows.length + "行を確認し、" + (updated.size - current.length) +
             "教室を入力欄に追加しました。内容を確認して［設定を保存］を押してください。";
