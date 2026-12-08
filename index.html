@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="bb1179f3e8d644871b4a04c67798f6ca98cea644">
+  <meta name="sapp-release" content="d0230478aab1462537c99202229221985880448b">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -309,7 +309,6 @@
     #room-list-preview-canvas { display: block; width: min(100%, 23rem); height: auto; margin-inline: auto;
       background: white; border: 1px solid var(--border); }
     #room-list-preview-nav { margin-block: .65rem; }
-    #excel-captured-address { overflow-wrap: anywhere; }
     .room-checklist-actions:not([hidden]) { display: flex; flex-wrap: wrap; gap: .375rem; padding: 0 .5rem .5rem; }
     .room-checklist-actions button { min-height: 2.25rem; padding: .25rem .5rem; font-size: .875rem; }
     .room-checklist-actions button:disabled { cursor: default; }
@@ -488,11 +487,11 @@
     <section id="excel-screen" aria-labelledby="excel-title" hidden>
       <h2 id="excel-title" tabindex="-1">接続先を入力</h2>
       <p>この画面で接続QRを読み取るか、キーボードでIPアドレスを打ち、Enterを押してください。</p>
-      <p id="excel-captured-address" hidden></p>
-      <div class="actions">
-        <button id="check-excel" type="button" disabled>接続する</button>
-        <button id="excel-paste-address" class="secondary" type="button" hidden>接続先を貼り付け</button>
-      </div>
+      <form id="excel-form">
+        <label for="excel-url">接続先のIPアドレス</label>
+        <input id="excel-url" data-qr-input data-scan-enter inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="1024" required>
+        <button id="check-excel" type="submit">接続する</button>
+      </form>
       <p id="excel-check-status" role="status"></p>
       <p id="excel-check-error" role="alert"></p>
       <ul id="excel-check-results" aria-label="ブックの確認結果" hidden></ul>
@@ -1291,41 +1290,101 @@
         if (selectionStart !== null) input.setSelectionRange(selectionStart, selectionEnd);
       }
 
-      const composingQrInputs = new WeakSet();
+      const qrComposition = new WeakMap();
       const qrEnterPending = new WeakSet();
       const qrUpdateTimers = new WeakMap();
       const qrInputSelector = "input[data-qr-input]";
 
+      function finishQrValue(input) {
+        const state = qrComposition.get(input);
+        if (state?.active) return false;
+        qrComposition.delete(input);
+        if (state?.keys) {
+          const cursor = state.start + state.keys.length;
+          input.value = state.value.slice(0, state.start) + state.keys + state.value.slice(state.end);
+          input.setSelectionRange(cursor, cursor);
+        }
+        normalizeQrInput(input);
+        return true;
+      }
+
       function scheduleQrUpdate(input) {
         clearTimeout(qrUpdateTimers.get(input));
-        // Allow the IME to finish writing the committed text before changing the field.
         qrUpdateTimers.set(input, setTimeout(() => {
           qrUpdateTimers.delete(input);
-          if (composingQrInputs.has(input)) return;
-          normalizeQrInput(input);
-          if (!qrEnterPending.delete(input)) return;
+          if (!finishQrValue(input) || !qrEnterPending.delete(input)) return;
           if (document.activeElement === input && /^[!-~]+$/.test(input.value.trim())) input.form?.requestSubmit();
         }, 30));
       }
 
+      function qrKeyboardTarget(target) {
+        if (target.matches?.(qrInputSelector)) return target;
+        if (target.closest?.("input, textarea, select, [contenteditable], button, summary, a")) return;
+        const scope = [...document.querySelectorAll("dialog[open]")].at(-1) ?? document;
+        const fields = [...scope.querySelectorAll('input[data-scan-enter]:not(:disabled):not([readonly])')]
+          .filter((input) => input.getClientRects().length);
+        if (fields.length === 1) return fields[0];
+      }
+
+      function qrKeyCharacter(event) {
+        const character = halfWidthQr(event.key);
+        if (/^[!-~]$/.test(character)) return character;
+        if (!(event.isComposing || event.keyCode === 229 || event.key === "Process" || event.key === "Unidentified")) return "";
+        const letter = /^Key([A-Z])$/.exec(event.code);
+        if (letter) return event.shiftKey !== event.getModifierState("CapsLock") ? letter[1] : letter[1].toLowerCase();
+        const digit = /^(?:Digit|Numpad)([0-9])$/.exec(event.code);
+        if (digit) return digit[1];
+        return { Period: ".", NumpadDecimal: ".", Minus: "-", NumpadSubtract: "-", Slash: "/" }[event.code] || "";
+      }
+
       document.addEventListener("compositionstart", (event) => {
-        if (event.target.matches?.(qrInputSelector)) composingQrInputs.add(event.target);
+        const input = event.target;
+        if (!input.matches?.(qrInputSelector)) return;
+        qrComposition.set(input, {
+          active: true, value: input.value, start: input.selectionStart, end: input.selectionEnd, keys: ""
+        });
       });
       document.addEventListener("input", (event) => {
         if (!event.isComposing && event.target.matches?.(qrInputSelector)) scheduleQrUpdate(event.target);
       });
       document.addEventListener("keydown", (event) => {
-        const input = event.target;
-        if ((event.key !== "Enter" && event.code !== "Enter" && event.code !== "NumpadEnter") ||
-            !input.matches?.("input[data-scan-enter]")) return;
-        if (!event.isComposing && event.keyCode !== 229 && !composingQrInputs.has(input)) return;
-        qrEnterPending.add(input);
-        scheduleQrUpdate(input);
+        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+        const input = qrKeyboardTarget(event.target);
+        if (!input || input.disabled || input.readOnly) return;
+        const state = qrComposition.get(input);
+        const enter = event.key === "Enter" || event.code === "Enter" || event.code === "NumpadEnter";
+        if (enter && input.hasAttribute("data-scan-enter")) {
+          if (state?.active) {
+            qrEnterPending.add(input);
+            return;
+          }
+          event.preventDefault();
+          finishQrValue(input);
+          if (input.value.trim()) input.form?.requestSubmit();
+          return;
+        }
+        const character = qrKeyCharacter(event);
+        if (!character) return;
+        event.preventDefault();
+        if (state?.active) {
+          if (input.maxLength < 0 || state.value.length - (state.end - state.start) + state.keys.length < input.maxLength) {
+            state.keys += character;
+          }
+          return;
+        }
+        finishQrValue(input);
+        if (document.activeElement !== input) input.focus();
+        const { selectionStart, selectionEnd } = input;
+        if (input.maxLength < 0 || input.value.length - (selectionEnd - selectionStart) < input.maxLength) {
+          input.setRangeText(character, selectionStart, selectionEnd, "end");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        }
       });
       document.addEventListener("compositionend", (event) => {
         const input = event.target;
         if (!input.matches?.(qrInputSelector)) return;
-        composingQrInputs.delete(input);
+        const state = qrComposition.get(input);
+        if (state) state.active = false;
         scheduleQrUpdate(input);
       });
       document.addEventListener("submit", (event) => {
@@ -1333,7 +1392,7 @@
           clearTimeout(qrUpdateTimers.get(input));
           qrUpdateTimers.delete(input);
           qrEnterPending.delete(input);
-          normalizeQrInput(input);
+          finishQrValue(input);
         }
       }, true);
 
@@ -1681,7 +1740,7 @@
       const get = (id) => document.getElementById(id);
       const loginButton = get("login");
       const logoutButton = get("logout");
-      const connectionScreen = get("excel-screen");
+      const excelInput = get("excel-url");
       const connectButton = get("check-excel");
       const menuTitle = get("menu-title");
       const items = get("items");
@@ -2265,19 +2324,10 @@
       let connectionExpiresAt;
       let restorePath;
       let restoreRoom;
-      let capturedConnection = "";
       let connectionBusy = false;
-      const captureOutput = get("excel-captured-address");
-
-      function showConnectionCapture() {
-        captureOutput.hidden = !capturedConnection;
-        captureOutput.textContent = capturedConnection;
-        connectButton.disabled = connectionBusy || !capturedConnection;
-      }
 
       function clearConnectionCapture() {
-        capturedConnection = "";
-        showConnectionCapture();
+        excelInput.value = "";
       }
 
       function forgetWorkspace() {
@@ -2507,7 +2557,7 @@
         resetExcelCheck();
         if (connectionBusy) return;
         connectionBusy = true;
-        clearConnectionCapture();
+        connectButton.disabled = true;
         get("excel-check-status").textContent = "接続先を確認しています…";
         try { await pairServerUrl(value); }
         catch (failure) {
@@ -2526,76 +2576,21 @@
             get("login-error").textContent = "ログインの有効期限が切れました。もう一度ログインしてください。";
           } else {
             get("excel-check-error").textContent = failure.message;
+            clearConnectionCapture();
+            excelInput.focus();
           }
         } finally {
           get("excel-check-status").textContent = "";
           connectionBusy = false;
-          showConnectionCapture();
+          connectButton.disabled = false;
         }
       }
 
-      function canCaptureConnection() {
-        return !connectionScreen.hidden && !connectionBusy && !document.querySelector("dialog[open]");
-      }
-
-      function captureConnectionText(value) {
-        const address = normalizeConnectionScan(value);
-        if (/[\r\n]/.test(address)) {
-          clearConnectionCapture();
-          get("excel-check-error").textContent = "接続先のIPアドレスは1件ずつ入力してください。";
-          return;
-        }
-        capturedConnection = address;
-        resetExcelCheck();
-        showConnectionCapture();
-      }
-
-      function submitCapturedConnection() {
-        if (canCaptureConnection() && capturedConnection) void connectFromInput(capturedConnection);
-      }
-
-      document.addEventListener("keydown", (event) => {
-        if (!canCaptureConnection() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
-        if (event.key === "Enter" || event.code === "Enter" || event.code === "NumpadEnter") {
-          if (!capturedConnection) return;
-          event.preventDefault();
-          submitCapturedConnection();
-          return;
-        }
-        if (event.key === "Escape" || event.key === "Backspace") {
-          if (!capturedConnection) return;
-          event.preventDefault();
-          captureConnectionText(event.key === "Backspace" ? capturedConnection.slice(0, -1) : "");
-          return;
-        }
-        let character = halfWidthQr(event.key);
-        if (!/^[!-~]$/.test(character) && (event.isComposing || event.key === "Process" || event.key === "Unidentified")) {
-          const digit = /^(?:Digit|Numpad)([0-9])$/.exec(event.code);
-          character = digit?.[1] || (["Period", "NumpadDecimal"].includes(event.code) ? "." : "");
-        }
-        if (!/^[!-~]$/.test(character) || capturedConnection.length >= 1024) return;
+      get("excel-form").addEventListener("submit", (event) => {
         event.preventDefault();
-        captureConnectionText(capturedConnection + character);
-      });
-
-      document.addEventListener("paste", (event) => {
-        if (!canCaptureConnection()) return;
-        const text = event.clipboardData?.getData("text/plain");
-        if (!text) return;
-        event.preventDefault();
-        captureConnectionText(text);
-      });
-
-      connectButton.addEventListener("click", submitCapturedConnection);
-      const pasteAddress = get("excel-paste-address");
-      pasteAddress.hidden = !navigator.clipboard?.readText;
-      pasteAddress.addEventListener("click", async () => {
-        try {
-          const value = await navigator.clipboard.readText();
-          if (canCaptureConnection() && value) captureConnectionText(value);
-        } catch {
-          get("excel-check-error").textContent = "接続先を貼り付けられません。QRを読み取るか、キーボードで入力してください。";
-        }
+        const address = normalizeConnectionScan(excelInput.value);
+        excelInput.value = address;
+        if (address) void connectFromInput(address);
       });
 
       back.addEventListener("click", async () => {
