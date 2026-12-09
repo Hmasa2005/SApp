@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="faaf2497211e8f5eb5de078d24d73838d4b3a6ae">
+  <meta name="sapp-release" content="a78d1cce1b51c20d101fa5ff62e2d3453237a0e3">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -1348,17 +1348,35 @@
         }, 30));
       }
 
-            function qrManualButton(input) {
+      function qrManualButton(input) {
         return document.querySelector(`button[data-id-manual="${input.id}"]`);
+      }
+
+      function setQrManualEntry(button, open) {
+        const input = document.getElementById(button.dataset.idManual);
+        const fields = document.getElementById(button.getAttribute("aria-controls"));
+        const label = button.getAttribute("aria-label");
+        fields.hidden = !open;
+        button.setAttribute("aria-expanded", String(open));
+        button.textContent = open ? "手入力を解除" : "手入力";
+        if (label) button.setAttribute("aria-label", label.replace(/手入力(?:を解除)?$/, button.textContent));
+        if (open) {
+          input.focus();
+        } else {
+          clearTimeout(qrUpdateTimers.get(input));
+          qrUpdateTimers.delete(input);
+          qrEnterPending.delete(input);
+          qrComposition.delete(input);
+          input.value = "";
+        }
       }
 
       document.addEventListener("click", (event) => {
         const button = event.target.closest?.("button[data-id-manual]");
         if (!button) return;
-        const input = document.getElementById(button.dataset.idManual);
-        document.getElementById(button.getAttribute("aria-controls")).hidden = false;
-        button.setAttribute("aria-expanded", "true");
-        input.focus();
+        const open = button.getAttribute("aria-expanded") !== "true";
+        setQrManualEntry(button, open);
+        if (!open) button.focus();
       });
 
       function qrKeyboardTarget(target) {
@@ -1415,6 +1433,7 @@
         const state = qrComposition.get(input);
         const enter = event.key === "Enter" || event.code === "Enter" || event.code === "NumpadEnter";
         if (enter && input.hasAttribute("data-scan-enter")) {
+          if (event.target.matches?.('button[data-id-manual][aria-expanded="true"]')) return;
           if (!input.value.trim() && !state?.active) return;
           if (state?.active) {
             qrEnterPending.add(input);
@@ -1956,8 +1975,7 @@
 
       function showScreen(name) {
         if (name === "excel" && get("excel-screen").hidden) {
-          get("excel-manual-fields").hidden = true;
-          document.querySelector('[data-id-manual="excel-url"]').setAttribute("aria-expanded", "false");
+          setQrManualEntry(qrManualButton(excelInput), false);
         }
         for (const screen of ["login", "excel", "menu"]) {
           get(screen + "-screen").hidden = screen !== name;
