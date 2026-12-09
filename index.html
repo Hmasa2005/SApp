@@ -3,7 +3,7 @@
 <head>
   <meta name="sqlite-api-origin" content="">
   <meta name="sqlite-lan-scheme" content="https">
-  <meta name="sapp-release" content="a78d1cce1b51c20d101fa5ff62e2d3453237a0e3">
+  <meta name="sapp-release" content="093af408ba361dc8ecbe15fe4377492d01ab23e8">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SApp</title>
@@ -1515,9 +1515,12 @@
         const AudioEngine = window.AudioContext || window.webkitAudioContext;
         if (!AudioEngine) return;
         try {
-          soundContext ??= new AudioEngine();
+          if (!soundContext || soundContext.state === "closed") soundContext = new AudioEngine();
           if (soundContext.state !== "running" && !soundResume) {
-            soundResume = soundContext.resume().catch(() => {}).finally(() => { soundResume = undefined; });
+            const resume = soundContext.resume().catch(() => {}).finally(() => {
+              if (soundResume === resume) soundResume = undefined;
+            });
+            soundResume = resume;
           }
         } catch {
           // 音声を再生できない端末でも業務を続ける。
@@ -1526,6 +1529,7 @@
 
       function playSound(cue) {
         if (soundMuted || !soundContext) return;
+        const context = soundContext;
         if (!soundBuffers.has(cue)) {
           const url = new URL("sound/" + soundFiles[cue], location.href);
           const buffer = fetch(url)
@@ -1533,18 +1537,25 @@
               if (!response.ok) throw new Error("効果音を読み込めません。");
               return response.arrayBuffer();
             })
-            .then((bytes) => soundContext.decodeAudioData(bytes))
+            .then((bytes) => {
+              if (context !== soundContext) return null;
+              return context.decodeAudioData(bytes);
+            })
+            .then((decoded) => {
+              if (!decoded && soundBuffers.get(cue) === buffer) soundBuffers.delete(cue);
+              return decoded;
+            })
             .catch(() => {
-              soundBuffers.delete(cue);
+              if (soundBuffers.get(cue) === buffer) soundBuffers.delete(cue);
               return null;
             });
           soundBuffers.set(cue, buffer);
         }
         Promise.all([soundBuffers.get(cue), soundResume]).then(([buffer]) => {
-          if (soundMuted || !buffer || soundContext.state !== "running") return;
-          const source = soundContext.createBufferSource();
+          if (soundMuted || !buffer || context !== soundContext || context.state !== "running") return;
+          const source = context.createBufferSource();
           source.buffer = buffer;
-          source.connect(soundContext.destination);
+          source.connect(context.destination);
           soundSources.get(cue)?.stop();
           soundSources.set(cue, source);
           source.onended = () => {
@@ -1554,6 +1565,15 @@
           source.start();
         }).catch(() => {});
       }
+
+      window.addEventListener("pagehide", () => {
+        const context = soundContext;
+        soundContext = undefined;
+        soundResume = undefined;
+        soundSources.clear();
+        soundBuffers.clear();
+        if (context && context.state !== "closed") void context.close().catch(() => {});
+      });
 
       document.addEventListener("keydown", unlockSounds, { capture: true });
       document.addEventListener("click", (event) => {
